@@ -11,6 +11,8 @@ build/
 .next/
 out/
 coverage/
+*.tsbuildinfo
+next-env.d.ts
 
 # Local data & model caches
 data/
