@@ -1,0 +1,2 @@
+-- Initial PostgreSQL 16 + pgvector >= 0.8 schema with RLS and composite FKs
+-- See README.md Section 5 for full schema specification.

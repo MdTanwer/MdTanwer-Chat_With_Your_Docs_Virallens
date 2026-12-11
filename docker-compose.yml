@@ -1,0 +1,2 @@
+# Docker Compose stack (caddy, web, api, docling, postgres; optional local vllm profile)
+# To be configured during foundation milestone (v0.1-foundation).

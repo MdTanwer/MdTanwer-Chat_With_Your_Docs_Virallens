@@ -1,0 +1,9 @@
+{
+  "thresholds": {
+    "rerankAbstention": 0.35,
+    "cosineAbstention": 0.45,
+    "nliEntailment": 0.5,
+    "nliContradiction": 0.5
+  },
+  "runs": []
+}

@@ -1,0 +1,19 @@
+{
+  "name": "chat-with-your-docs-virallens",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.0.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "db:migrate": "pnpm --filter @repo/api db:migrate",
+    "eval": "tsx eval/run-eval.ts",
+    "eval:nli": "tsx eval/verify-nli-eval.ts"
+  }
+}

@@ -1,0 +1,2 @@
+// Signup route (/signup)
+export {};
