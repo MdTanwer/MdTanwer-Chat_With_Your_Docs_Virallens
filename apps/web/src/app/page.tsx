@@ -1,30 +1,31 @@
 import Link from 'next/link';
+import { Badge } from '@/components/ui/Badge';
 
 export default function WorkspacePage() {
   return (
     <main className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-6 py-16">
       <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-          Next.js + TypeScript + Tailwind CSS Ready
-        </span>
-        <h1 className="mt-4 text-3xl font-semibold tracking-tight text-slate-900">
+        <Badge tone="indigo">Next.js + TypeScript + Tailwind CSS</Badge>
+        <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-900">
           Chat With Your Documents
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-          Multi-tenant, verifiable RAG document assistant. The frontend workspace shell is running locally on Next.js App Router with TypeScript and Tailwind CSS.
+          Multi-tenant, verifiable RAG document assistant. Sign in or create an
+          account to upload PDFs, ask questions in plain language, and inspect
+          page-level citations.
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           <Link
             href="/login"
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+            className="inline-flex h-10 items-center justify-center rounded-lg bg-[#5046E5] px-4 text-sm font-medium text-white shadow-xs transition hover:bg-[#4338CA]"
           >
-            Log in
+            Sign in
           </Link>
           <Link
             href="/signup"
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-900 shadow-xs transition hover:bg-slate-50"
           >
-            Sign up
+            Create an account
           </Link>
         </div>
       </div>
