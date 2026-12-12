@@ -94,36 +94,7 @@ describe('DocumentList', () => {
     });
   });
 
-  it('fetches and displays version history, summary, topics, and starter questions on expand', async () => {
-    const onSelectStarterQuestion = vi.fn();
-    mockGetDocument.mockResolvedValue({
-      document: readyDoc,
-      versions: [
-        {
-          id: 'ver-2',
-          versionNumber: 2,
-          originalFilename: 'q4-v2.pdf',
-          fileSizeBytes: 2048,
-          pageCount: 12,
-          status: 'ready',
-          isActive: true,
-          errorMessage: null,
-          createdAt: '2026-01-02T00:00:00.000Z',
-        },
-        {
-          id: 'ver-1',
-          versionNumber: 1,
-          originalFilename: 'q4-v1.pdf',
-          fileSizeBytes: 1800,
-          pageCount: 10,
-          status: 'superseded',
-          isActive: false,
-          errorMessage: null,
-          createdAt: '2026-01-01T00:00:00.000Z',
-        },
-      ],
-    });
-
+  it('does not render Details or New version buttons', () => {
     render(
       <DocumentList
         documents={[readyDoc]}
@@ -136,23 +107,13 @@ describe('DocumentList', () => {
         onUploadVersion={vi.fn()}
         onRetry={vi.fn()}
         onDelete={vi.fn()}
-        onSelectStarterQuestion={onSelectStarterQuestion}
+        onSelectStarterQuestion={vi.fn()}
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
-
-    expect(await screen.findByText('Strong Q4 revenue growth.')).toBeTruthy();
-    expect(screen.getByText('Revenue')).toBeTruthy();
-    expect(await screen.findByText('v2 · q4-v2.pdf')).toBeTruthy();
-    expect(screen.getByText('v1 · q4-v1.pdf')).toBeTruthy();
-    expect(screen.getByText('Active')).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'What was Q4 revenue?' }));
-    expect(onSelectStarterQuestion).toHaveBeenCalledWith(
-      'What was Q4 revenue?',
-      'doc-1'
-    );
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New version' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy();
   });
 
   it('shows README 7-day backup expiry copy in delete confirmation modal and calls onDelete', async () => {
@@ -183,5 +144,38 @@ describe('DocumentList', () => {
     await waitFor(() => {
       expect(onDelete).toHaveBeenCalledWith('doc-1');
     });
+  });
+
+  it('displays live processing stage and percentage progress bar when processing', () => {
+    const processingDoc: DocumentSummaryItem = {
+      ...readyDoc,
+      id: 'doc-3',
+      title: 'Employee Handbook',
+      status: 'processing',
+      processingProgress: 68,
+      processingStage: 'Embedding chunks',
+    };
+
+    render(
+      <DocumentList
+        documents={[processingDoc]}
+        selectedDocIds={[]}
+        docsUsed={1}
+        docsLimit={20}
+        loading={false}
+        onToggleSelect={vi.fn()}
+        onOpenUpload={vi.fn()}
+        onUploadVersion={vi.fn()}
+        onRetry={vi.fn()}
+        onDelete={vi.fn()}
+        onSelectStarterQuestion={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Embedding chunks')).toBeTruthy();
+    expect(screen.getByText('68%')).toBeTruthy();
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe(
+      '68'
+    );
   });
 });

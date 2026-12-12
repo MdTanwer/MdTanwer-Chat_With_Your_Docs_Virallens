@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import type { DocumentSummaryItem, UploadModalProps } from '@repo/shared';
 import { ApiClientError, api } from '@/lib/api';
-import { DocumentFileIcon } from '@/components/icons';
+import { CloseIcon, DocumentFileIcon, UploadCloudIcon } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 
@@ -125,12 +125,12 @@ export function UploadModal({
           onDrop={handleDrop}
           className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-8 text-center transition ${
             dragActive
-              ? 'border-[#5046E5] bg-indigo-50/60'
-              : 'border-slate-200 bg-slate-50/70 hover:border-slate-300'
+              ? 'border-[#5046E5] bg-indigo-50/70'
+              : 'border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-slate-50'
           }`}
         >
-          <div className="mb-3 rounded-full bg-indigo-50 p-3 text-[#5046E5]">
-            <DocumentFileIcon />
+          <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-indigo-50 text-[#5046E5] ring-1 ring-indigo-100">
+            <UploadCloudIcon className="h-5 w-5" />
           </div>
           <p className="text-sm font-medium text-slate-900">
             Drag & drop a PDF here, or{' '}
@@ -138,7 +138,7 @@ export function UploadModal({
               type="button"
               onClick={() => inputRef.current?.click()}
               disabled={uploading}
-              className="text-[#5046E5] underline-offset-2 hover:underline disabled:opacity-50"
+              className="font-semibold text-[#5046E5] underline-offset-2 hover:underline disabled:opacity-50"
             >
               browse files
             </button>
@@ -156,13 +156,36 @@ export function UploadModal({
         </div>
 
         {selectedFile && (
-          <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
-            <span className="truncate font-medium text-slate-800">
-              {selectedFile.name}
-            </span>
-            <span className="ml-3 shrink-0 text-slate-500">
-              {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
-            </span>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-slate-50/50 px-3.5 py-2.5 text-xs">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-[#5046E5]">
+                <DocumentFileIcon className="h-3.5 w-3.5" />
+              </span>
+              <span className="truncate font-medium text-slate-800">
+                {selectedFile.name}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="text-slate-500 tabular-nums">
+                {selectedFile.size < 1024 * 1024
+                  ? `${Math.max(1, Math.round(selectedFile.size / 1024))} KB`
+                  : `${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB`}
+              </span>
+              {!uploading && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedFile(null);
+                    setClashDocument(null);
+                    if (inputRef.current) inputRef.current.value = '';
+                  }}
+                  aria-label="Remove selected file"
+                  className="rounded-md p-1 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700"
+                >
+                  <CloseIcon className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         )}
 

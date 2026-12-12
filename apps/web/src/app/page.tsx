@@ -12,8 +12,9 @@ import { ApiClientError, api } from '@/lib/api';
 import { useChatStream } from '@/lib/useChatStream';
 import { ChatPane } from '@/components/ChatPane';
 import { DocumentList } from '@/components/DocumentList';
-import { BrandDocumentIcon } from '@/components/icons';
+import { BrandDocumentIcon, SignOutIcon } from '@/components/icons';
 import { SourceInspector } from '@/components/SourceInspector';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { UploadModal } from '@/components/UploadModal';
 
@@ -130,7 +131,7 @@ export default function WorkspacePage() {
     if (!hasPendingDocs) return;
     const timer = setInterval(() => {
       void refreshDocuments();
-    }, 3000);
+    }, 1500);
     return () => clearInterval(timer);
   }, [hasPendingDocs, refreshDocuments]);
 
@@ -259,36 +260,61 @@ export default function WorkspacePage() {
 
   if (authLoading || !session) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-50">
-        <p className="text-sm text-slate-500">Loading workspace…</p>
+      <main className="flex min-h-screen items-center justify-center bg-[#F8FAFC] px-4">
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-8 py-6 shadow-sm">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-[#5046E5] to-[#4338CA] text-white shadow-sm shadow-indigo-500/25">
+            <BrandDocumentIcon />
+          </div>
+          <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
+            <span
+              aria-hidden="true"
+              className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#5046E5] border-t-transparent"
+            />
+            <span>Preparing your workspace…</span>
+          </div>
+        </div>
       </main>
     );
   }
 
+  const userInitial = (session.user.email[0] ?? 'U').toUpperCase();
+
   return (
-    <div className="flex h-screen flex-col bg-slate-50">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
+    <div className="flex h-screen flex-col overflow-hidden bg-[#F8FAFC]">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white px-4 sm:px-6">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#5046E5] text-white">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#5046E5] to-[#4338CA] text-white shadow-sm shadow-indigo-500/20">
             <BrandDocumentIcon />
           </div>
-          <span className="text-sm font-semibold text-slate-900">
-            Chat With Your Documents
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold tracking-tight text-slate-900">
+              Chat With Your Documents
+            </span>
+            <Badge tone="indigo" className="hidden sm:inline-flex">
+              Private RAG
+            </Badge>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <span className="hidden text-xs text-slate-500 sm:inline">
-            {session.user.email}
-          </span>
+        <div className="flex items-center gap-2.5">
+          <div className="hidden items-center gap-2 rounded-full border border-slate-200/80 bg-slate-50/80 py-1 pr-3 pl-1 sm:flex">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-100 text-[11px] font-semibold text-[#5046E5]">
+              {userInitial}
+            </span>
+            <span className="max-w-48 truncate text-xs font-medium text-slate-600">
+              {session.user.email}
+            </span>
+          </div>
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="sm"
             loading={loggingOut}
             onClick={() => void handleLogout()}
+            className="text-slate-600"
           >
-            Sign out
+            {!loggingOut && <SignOutIcon className="h-3.5 w-3.5" />}
+            <span>Sign out</span>
           </Button>
         </div>
       </header>

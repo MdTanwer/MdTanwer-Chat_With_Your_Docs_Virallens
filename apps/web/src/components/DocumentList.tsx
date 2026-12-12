@@ -2,12 +2,16 @@
 
 import { useState } from 'react';
 import type {
-  CachedDocumentVersions,
   DocumentListProps,
   DocumentStatus,
   DocumentSummaryItem,
 } from '@repo/shared';
-import { api } from '@/lib/api';
+import {
+  DocumentFileIcon,
+  RefreshIcon,
+  TrashIcon,
+  UploadCloudIcon,
+} from '@/components/icons';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
@@ -25,7 +29,13 @@ const STATUS_BADGE: Record<
   failed: { label: 'Failed', tone: 'danger' },
 };
 
-/** Document list sidebar with status, summary, topics, version history, version upload & delete confirmation. */
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Document list sidebar with quota bar, live status pills, scope selection & delete confirmation. */
 export function DocumentList({
   documents,
   selectedDocIds,
@@ -35,56 +45,25 @@ export function DocumentList({
   onToggleSelect,
   onSetSelectedDocIds,
   onOpenUpload,
-  onUploadVersion,
   onRetry,
   onDelete,
-  onSelectStarterQuestion,
 }: DocumentListProps) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [versionsByDocId, setVersionsByDocId] = useState<
-    Record<string, CachedDocumentVersions>
-  >({});
-  const [loadingVersionsId, setLoadingVersionsId] = useState<string | null>(
-    null
-  );
   const [confirmDeleteDoc, setConfirmDeleteDoc] =
     useState<DocumentSummaryItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
   const atDocQuota = docsUsed >= docsLimit;
+  const quotaPct = Math.min(100, Math.round((docsUsed / Math.max(1, docsLimit)) * 100));
+  const quotaBarColor =
+    quotaPct >= 100
+      ? 'bg-rose-500'
+      : quotaPct >= 80
+        ? 'bg-amber-500'
+        : 'bg-[#5046E5]';
   const readyDocIds = documents
     .filter((d) => d.status === 'ready')
     .map((d) => d.id);
-
-  async function handleToggleExpand(doc: DocumentSummaryItem) {
-    if (expandedId === doc.id) {
-      setExpandedId(null);
-      return;
-    }
-
-    setExpandedId(doc.id);
-    const cached = versionsByDocId[doc.id];
-    if (cached && cached.latestVersionNumber === doc.versionNumber) {
-      return;
-    }
-
-    setLoadingVersionsId(doc.id);
-    try {
-      const detail = await api.documents.get(doc.id);
-      setVersionsByDocId((prev) => ({
-        ...prev,
-        [doc.id]: {
-          latestVersionNumber: doc.versionNumber,
-          versions: detail.versions,
-        },
-      }));
-    } catch {
-      // Version history is non-critical; summary/actions remain usable
-    } finally {
-      setLoadingVersionsId((curr) => (curr === doc.id ? null : curr));
-    }
-  }
 
   async function handleConfirmDelete() {
     if (!confirmDeleteDoc) return;
@@ -112,33 +91,46 @@ export function DocumentList({
 
   return (
     <>
-      <aside className="flex h-full w-full flex-col border-b border-slate-200 bg-white lg:w-80 lg:shrink-0 lg:border-r lg:border-b-0">
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">Documents</h2>
-            <p className="text-xs text-slate-500">
-              {docsUsed} / {docsLimit} used
-            </p>
+      <aside className="flex max-h-72 w-full flex-col border-b border-slate-200/80 bg-white lg:h-full lg:max-h-none lg:w-80 lg:shrink-0 lg:border-r lg:border-b-0">
+        <div className="border-b border-slate-200/80 px-4 py-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold tracking-tight text-slate-900">
+                Documents
+              </h2>
+              <p className="text-[11px] text-slate-500 tabular-nums">
+                {docsUsed} / {docsLimit} used
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={atDocQuota}
+              onClick={onOpenUpload}
+            >
+              + Upload PDF
+            </Button>
           </div>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            disabled={atDocQuota}
-            onClick={onOpenUpload}
+          <div
+            aria-hidden="true"
+            className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100"
           >
-            + Upload PDF
-          </Button>
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${quotaBarColor}`}
+              style={{ width: `${quotaPct}%` }}
+            />
+          </div>
         </div>
 
         {readyDocIds.length > 1 && onSetSelectedDocIds && (
           <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] text-slate-500">
-            <span>
+            <span className="font-medium text-slate-600">
               {selectedDocIds.length > 0
                 ? `${selectedDocIds.length} selected`
-                : 'All ready docs in scope'}
+                : 'Searching all documents'}
             </span>
-            <div className="flex gap-2">
+            <div className="flex gap-2.5">
               <button
                 type="button"
                 onClick={() => onSetSelectedDocIds(readyDocIds)}
@@ -161,30 +153,59 @@ export function DocumentList({
 
         <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
           {loading ? (
-            <p className="px-2 py-4 text-xs text-slate-500">Loading documents…</p>
+            <div className="space-y-2.5" aria-label="Loading documents">
+              {[0, 1, 2].map((idx) => (
+                <div
+                  key={idx}
+                  className="animate-pulse rounded-xl border border-slate-200/80 bg-slate-50/50 p-3"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-7 w-7 shrink-0 rounded-lg bg-slate-200" />
+                    <div className="flex-1 space-y-1.5">
+                      <div className="h-3 w-3/4 rounded bg-slate-200" />
+                      <div className="h-2.5 w-1/2 rounded bg-slate-200/80" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : documents.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center">
-              <p className="text-xs font-medium text-slate-700">
+            <div className="flex flex-col items-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-6 text-center">
+              <div className="mb-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-indigo-50 text-[#5046E5]">
+                <UploadCloudIcon className="h-4 w-4" />
+              </div>
+              <p className="text-xs font-semibold text-slate-800">
                 No PDFs uploaded yet
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-[11px] leading-4 text-slate-500">
                 Upload a PDF to start asking verified questions.
               </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={atDocQuota}
+                onClick={onOpenUpload}
+                className="mt-3"
+              >
+                Upload your first PDF
+              </Button>
             </div>
           ) : (
             documents.map((doc) => {
               const badge = STATUS_BADGE[doc.status];
               const isSelected = selectedDocIds.includes(doc.id);
-              const isExpanded = expandedId === doc.id;
-              const versions = versionsByDocId[doc.id]?.versions ?? [];
+              const isPending =
+                doc.status === 'processing' || doc.status === 'uploading';
+              const isFailed = doc.status === 'failed';
 
               return (
                 <div
                   key={doc.id}
                   className={`rounded-xl border p-3 transition ${
                     isSelected
-                      ? 'border-[#5046E5] bg-indigo-50/30'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
+                      ? 'border-[#5046E5] bg-indigo-50/35 shadow-xs'
+                      : 'border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-xs'
                   }`}
                 >
                   <div className="flex items-start gap-2.5">
@@ -194,145 +215,115 @@ export function DocumentList({
                       disabled={doc.status !== 'ready'}
                       onChange={() => onToggleSelect(doc.id)}
                       aria-label={`Include ${doc.title} in chat`}
-                      className="mt-1 h-4 w-4 rounded border-slate-300 text-[#5046E5] focus:ring-[#5046E5] disabled:opacity-40"
+                      className="mt-1.5 h-4 w-4 rounded border-slate-300 text-[#5046E5] focus:ring-[#5046E5] disabled:opacity-40"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleExpand(doc)}
-                          className="truncate text-left text-xs font-semibold text-slate-900 hover:text-[#5046E5]"
-                          title={doc.title}
-                        >
-                          {doc.title}
-                        </button>
-                        <Badge tone={badge.tone}>{badge.label}</Badge>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                              isFailed
+                                ? 'bg-rose-50 text-rose-600'
+                                : 'bg-indigo-50 text-[#5046E5]'
+                            }`}
+                          >
+                            <DocumentFileIcon className="h-3.5 w-3.5" />
+                          </span>
+                          <p
+                            className="truncate text-left text-xs font-semibold text-slate-900"
+                            title={doc.title}
+                          >
+                            {doc.title}
+                          </p>
+                        </div>
+                        <Badge tone={badge.tone} dot pulse={isPending}>
+                          {badge.label}
+                        </Badge>
                       </div>
 
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-9 text-[11px] text-slate-500 tabular-nums">
                         <span>v{doc.versionNumber}</span>
                         {doc.pageCount !== null && (
-                          <span>{doc.pageCount} pages</span>
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {doc.pageCount}{' '}
+                              {doc.pageCount === 1 ? 'page' : 'pages'}
+                            </span>
+                          </>
                         )}
+                        <span aria-hidden="true">·</span>
+                        <span>{formatFileSize(doc.fileSizeBytes)}</span>
                       </div>
 
-                      {doc.status === 'failed' && doc.errorMessage && (
-                        <p className="mt-1.5 text-[11px] text-rose-600">
+                      {isPending && (() => {
+                        const progressPct = Math.max(
+                          0,
+                          Math.min(100, doc.processingProgress ?? 5)
+                        );
+                        const stageLabel =
+                          doc.processingStage ??
+                          (doc.status === 'uploading'
+                            ? 'Uploading PDF'
+                            : 'Processing PDF');
+                        return (
+                          <div className="mt-2.5 pl-9">
+                            <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                              <span className="truncate font-medium text-slate-600">
+                                {stageLabel}
+                              </span>
+                              <span className="shrink-0 font-semibold text-[#5046E5] tabular-nums">
+                                {progressPct}%
+                              </span>
+                            </div>
+                            <div
+                              role="progressbar"
+                              aria-valuenow={progressPct}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-label={`${doc.title} processing progress`}
+                              className="h-1.5 w-full overflow-hidden rounded-full bg-indigo-100"
+                            >
+                              <div
+                                className="h-full rounded-full bg-[#5046E5] transition-all duration-300"
+                                style={{ width: `${Math.max(4, progressPct)}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {isFailed && doc.errorMessage && (
+                        <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] leading-4 text-rose-700">
                           {doc.errorMessage}
                         </p>
                       )}
 
-                      <div className="mt-2.5 flex flex-wrap gap-2">
-                        {doc.status === 'failed' && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-9">
+                        {isFailed && (
                           <button
                             type="button"
                             disabled={retryingId === doc.id}
                             onClick={() => void handleRetry(doc.id)}
-                            className="text-[11px] font-medium text-[#5046E5] hover:underline disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-[#5046E5] transition hover:bg-indigo-100 disabled:opacity-50"
                           >
-                            {retryingId === doc.id ? 'Retrying…' : 'Retry'}
+                            <RefreshIcon className="h-3 w-3" />
+                            <span>
+                              {retryingId === doc.id ? 'Retrying…' : 'Retry'}
+                            </span>
                           </button>
                         )}
                         <button
                           type="button"
-                          onClick={() => void handleToggleExpand(doc)}
-                          className="text-[11px] font-medium text-slate-600 hover:text-slate-900"
-                        >
-                          {isExpanded ? 'Hide details' : 'Details'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onUploadVersion(doc)}
-                          className="text-[11px] font-medium text-slate-600 hover:text-slate-900"
-                        >
-                          New version
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => setConfirmDeleteDoc(doc)}
-                          className="text-[11px] font-medium text-rose-600 hover:text-rose-700"
+                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-rose-600 transition hover:bg-rose-50 hover:text-rose-700"
                         >
-                          Delete
+                          <TrashIcon className="h-3 w-3" />
+                          <span>Delete</span>
                         </button>
                       </div>
                     </div>
                   </div>
-
-                  {isExpanded && (
-                    <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-2.5">
-                      {doc.status === 'ready' && doc.summary && (
-                        <p className="text-xs leading-5 text-slate-600">
-                          {doc.summary}
-                        </p>
-                      )}
-                      {doc.status === 'ready' && doc.topics.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {doc.topics.map((topic) => (
-                            <Badge key={topic} tone="neutral">
-                              {topic}
-                            </Badge>
-                          ))}
-                        </div>
-                      )}
-                      {doc.status === 'ready' &&
-                        doc.suggestedQuestions.length > 0 && (
-                          <div className="space-y-1">
-                            <p className="text-[11px] font-semibold text-slate-500">
-                              Starter questions
-                            </p>
-                            {doc.suggestedQuestions.map((q) => (
-                              <button
-                                key={q}
-                                type="button"
-                                onClick={() => onSelectStarterQuestion(q, doc.id)}
-                                className="block w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left text-[11px] text-slate-700 transition hover:border-indigo-200 hover:bg-indigo-50/50"
-                              >
-                                {q}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                      <div className="space-y-1">
-                        <p className="text-[11px] font-semibold text-slate-500">
-                          Version history
-                        </p>
-                        {loadingVersionsId === doc.id ? (
-                          <p className="text-[11px] text-slate-400">
-                            Loading versions…
-                          </p>
-                        ) : versions.length === 0 ? (
-                          <p className="text-[11px] text-slate-400">
-                            v{doc.versionNumber} · {doc.originalFilename}
-                          </p>
-                        ) : (
-                          <ul className="space-y-1">
-                            {versions.map((ver) => {
-                              const verBadge = STATUS_BADGE[ver.status];
-                              return (
-                                <li
-                                  key={ver.id}
-                                  className="flex items-center justify-between gap-2 rounded-md bg-slate-50 px-2 py-1 text-[11px]"
-                                >
-                                  <span className="truncate text-slate-700">
-                                    v{ver.versionNumber} · {ver.originalFilename}
-                                  </span>
-                                  <div className="flex shrink-0 items-center gap-1">
-                                    {ver.isActive && (
-                                      <Badge tone="indigo">Active</Badge>
-                                    )}
-                                    <Badge tone={verBadge.tone}>
-                                      {verBadge.label}
-                                    </Badge>
-                                  </div>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        )}
-                      </div>
-                    </div>
-                  )}
                 </div>
               );
             })

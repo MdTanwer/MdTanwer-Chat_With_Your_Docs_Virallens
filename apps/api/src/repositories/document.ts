@@ -30,6 +30,8 @@ function toDocumentSummary(row: DocumentSummaryRow): DocumentSummaryItem {
     fileSizeBytes: Number(row.file_size_bytes),
     pageCount: row.page_count,
     status: row.status,
+    processingProgress: row.processing_progress,
+    processingStage: row.processing_stage,
     errorMessage: row.error_message,
     summary: row.summary,
     topics: row.topics ?? [],
@@ -47,6 +49,8 @@ function toDocumentVersion(row: DocumentVersionRow): DocumentVersionItem {
     fileSizeBytes: Number(row.file_size_bytes),
     pageCount: row.page_count,
     status: row.status,
+    processingProgress: row.processing_progress,
+    processingStage: row.processing_stage,
     isActive: row.is_active,
     errorMessage: row.error_message,
     createdAt: row.created_at.toISOString(),
@@ -67,6 +71,8 @@ export async function listActiveDocuments(
          v.file_size_bytes,
          v.page_count,
          v.status,
+         v.processing_progress,
+         v.processing_stage,
          v.error_message,
          v.summary,
          v.topics,
@@ -104,6 +110,8 @@ export async function getDocumentWithVersions(
          v.file_size_bytes,
          v.page_count,
          v.status,
+         v.processing_progress,
+         v.processing_stage,
          v.error_message,
          v.summary,
          v.topics,
@@ -129,7 +137,8 @@ export async function getDocumentWithVersions(
     const versionsRes = await client.query<DocumentVersionRow>(
       `SELECT
          id, version_number, original_filename, file_size_bytes,
-         page_count, status, is_active, error_message, created_at
+         page_count, status, processing_progress, processing_stage,
+         is_active, error_message, created_at
        FROM document_versions
        WHERE document_id = $1 AND user_id = $2
        ORDER BY version_number DESC`,
@@ -185,10 +194,10 @@ export async function createDocumentWithVersion(
       `INSERT INTO document_versions (
          id, document_id, user_id, version_number, original_filename,
          mime_type, file_size_bytes, content_hash, storage_key,
-         embedding_model, page_count, status, is_active
-       ) VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, 'processing', FALSE)
+         embedding_model, page_count, status, processing_progress, processing_stage, is_active
+       ) VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, 'processing', 5, 'Queued for processing', FALSE)
        RETURNING id, version_number, original_filename, file_size_bytes,
-                 page_count, status, is_active, error_message, created_at`,
+                 page_count, status, processing_progress, processing_stage, is_active, error_message, created_at`,
       [
         versionId,
         documentId,
@@ -216,6 +225,8 @@ export async function createDocumentWithVersion(
         fileSizeBytes: Number(ver.file_size_bytes),
         pageCount: ver.page_count,
         status: ver.status,
+        processingProgress: ver.processing_progress,
+        processingStage: ver.processing_stage,
         errorMessage: ver.error_message,
         summary: null,
         topics: [],
@@ -268,10 +279,10 @@ export async function createNewDocumentVersion(
       `INSERT INTO document_versions (
          id, document_id, user_id, version_number, original_filename,
          mime_type, file_size_bytes, content_hash, storage_key,
-         embedding_model, page_count, status, is_active
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'processing', FALSE)
+         embedding_model, page_count, status, processing_progress, processing_stage, is_active
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'processing', 5, 'Queued for processing', FALSE)
        RETURNING id, version_number, original_filename, file_size_bytes,
-                 page_count, status, is_active, error_message, created_at`,
+                 page_count, status, processing_progress, processing_stage, is_active, error_message, created_at`,
       [
         versionId,
         params.documentId,
@@ -305,6 +316,8 @@ export async function createNewDocumentVersion(
         fileSizeBytes: Number(ver.file_size_bytes),
         pageCount: ver.page_count,
         status: ver.status,
+        processingProgress: ver.processing_progress,
+        processingStage: ver.processing_stage,
         errorMessage: ver.error_message,
         summary: null,
         topics: [],
@@ -329,7 +342,10 @@ export async function resetFailedVersionForRetry(
       title: string;
     }>(
       `UPDATE document_versions dv
-       SET status = 'processing', error_message = NULL
+       SET status = 'processing',
+           processing_progress = 5,
+           processing_stage = 'Queued for processing',
+           error_message = NULL
        FROM documents d
        WHERE dv.document_id = d.id
          AND dv.user_id = d.user_id
@@ -355,6 +371,24 @@ export async function resetFailedVersionForRetry(
       originalFilename: row.original_filename,
       title: row.title,
     };
+  });
+}
+
+export async function updateVersionProgress(
+  userId: string,
+  versionId: string,
+  progress: number,
+  stage: string
+): Promise<void> {
+  const clamped = Math.max(0, Math.min(100, Math.round(progress)));
+  await withTenantDb(userId, async (client) => {
+    await client.query(
+      `UPDATE document_versions
+       SET processing_progress = $3,
+           processing_stage = $4
+       WHERE id = $1 AND user_id = $2 AND status = 'processing'`,
+      [versionId, userId, clamped, stage]
+    );
   });
 }
 
@@ -497,6 +531,8 @@ export async function activateVersionWithChunks(
       `UPDATE document_versions
        SET status = 'ready',
            is_active = TRUE,
+           processing_progress = 100,
+           processing_stage = NULL,
            error_message = NULL,
            summary = $3,
            topics = $4,

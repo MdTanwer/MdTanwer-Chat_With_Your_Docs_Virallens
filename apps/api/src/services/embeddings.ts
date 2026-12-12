@@ -16,13 +16,28 @@ function validateVectors(vectors: number[][]): number[][] {
   return vectors;
 }
 
+const EMBED_BATCH_SIZE = 8;
+
 /** Embeds document chunks without the BGE query instruction prefix. */
 export async function embedDocumentChunks(
-  texts: string[]
+  texts: string[],
+  onProgress?: (completed: number, total: number) => void | Promise<void>
 ): Promise<number[][]> {
   if (texts.length === 0) return [];
-  const vectors = await runEmbed(texts);
-  return validateVectors(vectors);
+  if (!onProgress || texts.length <= EMBED_BATCH_SIZE) {
+    const vectors = validateVectors(await runEmbed(texts));
+    await onProgress?.(texts.length, texts.length);
+    return vectors;
+  }
+
+  const allVectors: number[][] = [];
+  for (let start = 0; start < texts.length; start += EMBED_BATCH_SIZE) {
+    const batch = texts.slice(start, start + EMBED_BATCH_SIZE);
+    const batchVectors = validateVectors(await runEmbed(batch));
+    allVectors.push(...batchVectors);
+    await onProgress(Math.min(start + batch.length, texts.length), texts.length);
+  }
+  return allVectors;
 }
 
 /** Embeds a user search query with the BGE retrieval prefix and 768-d validation. */

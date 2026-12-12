@@ -1,11 +1,15 @@
-import { z } from 'zod';
 import type { ParsedPage } from '@repo/shared';
 import { env } from '../config/env.ts';
 import { logger } from '../config/logger.ts';
 import {
+  buildDiscoveryMessages,
+  DiscoveryMetadataSchema,
+} from '../prompts/discovery.ts';
+import {
   activateVersionWithChunks,
   isDocumentDeleted,
   markVersionFailed,
+  updateVersionProgress,
 } from '../repositories/document.ts';
 import { chunkDocumentPages } from '../services/chunker.ts';
 import { embedDocumentChunks } from '../services/embeddings.ts';
@@ -18,12 +22,6 @@ import {
   QUEUE_INGEST_DOCUMENT,
   type IngestJobPayload,
 } from './boss.ts';
-
-const DiscoveryMetadataSchema = z.object({
-  summary: z.string().min(1),
-  topics: z.array(z.string()).max(6).default([]),
-  suggestedQuestions: z.array(z.string()).max(3).default([]),
-});
 
 async function generateDiscoveryMetadata(
   title: string,
@@ -39,17 +37,10 @@ async function generateDiscoveryMetadata(
 
   try {
     const raw = await generateCompletion(
-      [
-        {
-          role: 'system',
-          content:
-            'You extract concise document discovery metadata. Return ONLY valid JSON with keys: "summary" (2-3 sentences), "topics" (array of 3-5 short topic strings), and "suggestedQuestions" (array of 3 concise questions answerable by the document).',
-        },
-        {
-          role: 'user',
-          content: `Document title: ${title}\n\nExcerpt:\n${sampleText.slice(0, env.DISCOVERY_MAX_EXCERPT_CHARS)}`,
-        },
-      ],
+      buildDiscoveryMessages(
+        title,
+        sampleText.slice(0, env.DISCOVERY_MAX_EXCERPT_CHARS)
+      ),
       {
         maxTokens: env.DISCOVERY_MAX_TOKENS,
         temperature: env.DISCOVERY_TEMPERATURE,
@@ -78,6 +69,17 @@ async function generateDiscoveryMetadata(
   }
 }
 
+async function reportProgress(
+  userId: string,
+  versionId: string,
+  progress: number,
+  stage: string
+): Promise<void> {
+  await updateVersionProgress(userId, versionId, progress, stage).catch(
+    () => undefined
+  );
+}
+
 export async function processIngestionJob(
   payload: IngestJobPayload
 ): Promise<void> {
@@ -97,6 +99,7 @@ export async function processIngestionJob(
       return;
     }
 
+    await reportProgress(userId, versionId, 15, 'Parsing PDF');
     const pdfBuffer = await readPdfFromStorage(storageKey);
     const parsed = await parsePdfWithDocling(
       pdfBuffer,
@@ -108,6 +111,7 @@ export async function processIngestionJob(
       return;
     }
 
+    await reportProgress(userId, versionId, 45, 'Chunking text');
     const sanitizedPages: ParsedPage[] = [];
     const flaggedPages = new Set<number>();
 
@@ -132,14 +136,20 @@ export async function processIngestionJob(
       return;
     }
 
+    await reportProgress(userId, versionId, 55, 'Embedding chunks');
     const embeddings = await embedDocumentChunks(
-      chunks.map((c) => c.contextualContent)
+      chunks.map((c) => c.contextualContent),
+      async (completed, total) => {
+        const pct = 55 + Math.round((completed / Math.max(1, total)) * 25);
+        await reportProgress(userId, versionId, pct, 'Embedding chunks');
+      }
     );
 
     if (await isDocumentDeleted(userId, documentId)) {
       return;
     }
 
+    await reportProgress(userId, versionId, 85, 'Generating summary');
     const sampleText = chunks
       .slice(0, 5)
       .map((c) => c.rawContent)
@@ -150,6 +160,7 @@ export async function processIngestionJob(
       flaggedPages.has(c.pageNumber)
     );
 
+    await reportProgress(userId, versionId, 95, 'Finalizing index');
     const cutover = await activateVersionWithChunks({
       userId,
       documentId,

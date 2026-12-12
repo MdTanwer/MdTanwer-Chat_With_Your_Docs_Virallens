@@ -40,6 +40,8 @@ export interface DocumentSummaryItem {
   fileSizeBytes: number;
   pageCount: number | null;
   status: DocumentStatus;
+  processingProgress?: number;
+  processingStage?: string | null;
   errorMessage: string | null;
   summary: string | null;
   topics: string[];
@@ -55,6 +57,8 @@ export interface DocumentVersionItem {
   fileSizeBytes: number;
   pageCount: number | null;
   status: DocumentStatus;
+  processingProgress?: number;
+  processingStage?: string | null;
   isActive: boolean;
   errorMessage: string | null;
   createdAt: string;
@@ -224,6 +228,8 @@ export interface DocumentSummaryRow {
   file_size_bytes: string | number;
   page_count: number | null;
   status: DocumentStatus;
+  processing_progress: number;
+  processing_stage: string | null;
   error_message: string | null;
   summary: string | null;
   topics: string[] | null;
@@ -239,6 +245,8 @@ export interface DocumentVersionRow {
   file_size_bytes: string | number;
   page_count: number | null;
   status: DocumentStatus;
+  processing_progress: number;
+  processing_stage: string | null;
   is_active: boolean;
   error_message: string | null;
   created_at: Date;
