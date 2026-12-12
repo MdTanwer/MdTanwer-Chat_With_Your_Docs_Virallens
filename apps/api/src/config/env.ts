@@ -46,13 +46,10 @@ const EnvSchema = z.object({
   HEALTH_CHECK_TIMEOUT_MS: z.coerce.number().int().min(200).default(2_000),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(10_000),
   JSON_BODY_LIMIT: z.string().min(1).default('1mb'),
-  LLM_BASE_URL: z
-    .string()
-    .url()
-    .default('http://127.0.0.1:11434/v1'),
-  LLM_AUTH_MODE: z.enum(['api-key', 'gcp-iam']).default('api-key'),
+  LLM_BASE_URL: z.string().url().optional(),
+  LLM_AUTH_MODE: z.enum(['api-key', 'gcp-iam']).optional(),
   LLM_API_KEY: z.string().optional(),
-  LLM_MODEL: z.string().min(1).default('qwen2.5:1.5b'),
+  LLM_MODEL: z.string().min(1).optional(),
   LLM_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(120_000),
   LLM_MAX_TOKENS: z.coerce.number().int().min(64).max(8192).default(1024),
   EMBEDDING_MODEL: z.string().min(1).default('Xenova/bge-base-en-v1.5'),
@@ -65,7 +62,7 @@ const EnvSchema = z.object({
   NLI_MODEL_ID: z.string().min(1).default('Xenova/nli-deberta-v3-small'),
   NLI_ENTAILMENT_THRESHOLD: z.coerce.number().min(0).max(1).default(0.5),
   NLI_CONTRADICTION_THRESHOLD: z.coerce.number().min(0).max(1).default(0.5),
-  ONNX_POOL_SIZE: z.coerce.number().int().min(1).max(8).default(1),
+  ONNX_POOL_SIZE: z.coerce.number().int().min(1).max(8).optional(),
   ONNX_INTRA_OP_THREADS: z.coerce.number().int().min(1).max(8).default(2),
   HF_CACHE_DIR: z.string().optional(),
   DOCLING_URL: z.string().url().default('http://127.0.0.1:5001'),
@@ -102,10 +99,19 @@ function parseAllowedOrigins(raw: string): string[] {
 
 export type AppEnv = Omit<
   z.infer<typeof EnvSchema>,
-  'COOKIE_SECURE' | 'ALLOWED_ORIGIN'
+  | 'COOKIE_SECURE'
+  | 'ALLOWED_ORIGIN'
+  | 'LLM_BASE_URL'
+  | 'LLM_AUTH_MODE'
+  | 'LLM_MODEL'
+  | 'ONNX_POOL_SIZE'
 > & {
   ALLOWED_ORIGIN: string;
   COOKIE_SECURE: boolean;
+  LLM_BASE_URL: string;
+  LLM_AUTH_MODE: 'api-key' | 'gcp-iam';
+  LLM_MODEL: string;
+  ONNX_POOL_SIZE: number;
   allowedOrigins: string[];
   allowedOriginSet: ReadonlySet<string>;
 };
@@ -141,15 +147,35 @@ try {
   process.exit(1);
 }
 
+const isProd = parsed.data.NODE_ENV === 'production';
+
 const cookieSecure =
   parsed.data.COOKIE_SECURE !== undefined
     ? parsed.data.COOKIE_SECURE === 'true'
-    : parsed.data.NODE_ENV === 'production';
+    : isProd;
+
+const llmBaseUrl =
+  parsed.data.LLM_BASE_URL ?? (isProd ? '' : 'http://127.0.0.1:11434/v1');
+
+if (!llmBaseUrl) {
+  console.error(
+    'Invalid environment configuration: LLM_BASE_URL is required in production (Cloud Run vLLM URL)'
+  );
+  process.exit(1);
+}
+
+const llmAuthMode = parsed.data.LLM_AUTH_MODE ?? (isProd ? 'gcp-iam' : 'api-key');
+const llmModel = parsed.data.LLM_MODEL ?? (isProd ? 'Qwen/Qwen3-8B' : 'qwen2.5:1.5b');
+const onnxPoolSize = parsed.data.ONNX_POOL_SIZE ?? (isProd ? 2 : 1);
 
 export const env: AppEnv = {
   ...parsed.data,
   ALLOWED_ORIGIN: rawAllowedOrigin,
   COOKIE_SECURE: cookieSecure,
+  LLM_BASE_URL: llmBaseUrl,
+  LLM_AUTH_MODE: llmAuthMode,
+  LLM_MODEL: llmModel,
+  ONNX_POOL_SIZE: onnxPoolSize,
   allowedOrigins,
   allowedOriginSet: new Set(allowedOrigins),
 };

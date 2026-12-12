@@ -16,6 +16,7 @@ export function getBoss(): PgBoss {
     bossInstance = new PgBoss({
       connectionString: env.PGBOSS_DATABASE_URL ?? env.DATABASE_URL,
       schema: 'pgboss',
+      createSchema: false,
     });
     bossInstance.on('error', (err) => {
       logger.error({ err }, 'pg-boss error');
