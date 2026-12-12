@@ -37,3 +37,21 @@ export const authEmailRateLimiter = createAuthRateLimiter((req) => {
   }
   return `ip:${normalizeIp(req.ip)}`;
 });
+
+/** Per-user rate limiter for document upload/version/retry endpoints. */
+export const uploadRateLimiter = rateLimit({
+  windowMs: env.UPLOAD_RATE_LIMIT_WINDOW_MS,
+  max: env.UPLOAD_RATE_LIMIT_MAX,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    req.user?.id ? `user:${req.user.id}` : `ip:${normalizeIp(req.ip)}`,
+  handler: (_req, _res, next) => {
+    next(
+      AppError.tooManyRequests(
+        'Too many document upload requests. Please try again shortly.',
+        'RATE_LIMITED'
+      )
+    );
+  },
+});

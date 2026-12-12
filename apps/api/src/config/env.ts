@@ -35,6 +35,13 @@ const EnvSchema = z.object({
     .min(1_000)
     .default(15 * 60 * 1000),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(20),
+  UPLOAD_RATE_LIMIT_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .default(15 * 60 * 1000),
+  UPLOAD_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(30),
+  MAX_VERSIONS_PER_DOCUMENT: z.coerce.number().int().min(1).max(100).default(20),
   ARGON2_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
   HEALTH_CHECK_TIMEOUT_MS: z.coerce.number().int().min(200).default(2_000),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(10_000),

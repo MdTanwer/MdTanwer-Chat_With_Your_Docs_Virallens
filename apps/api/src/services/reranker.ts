@@ -1,13 +1,13 @@
-import type { RerankableChunk, RerankedChunk } from '@repo/shared';
+import type {
+  RerankableChunk,
+  RerankedChunk,
+  RerankOptions,
+} from '@repo/shared';
 import { env } from '../config/env.ts';
 import { runRerank } from './onnx-pool.ts';
 import { fitPassageToRerankerLimit } from './tokenizer.ts';
 
-export type { RerankableChunk, RerankedChunk };
-
-export interface RerankOptions {
-  maxCandidates?: number;
-}
+export type { RerankableChunk, RerankedChunk, RerankOptions };
 
 /**
  * Scores up to `maxCandidates` (query, chunk) pairs with Xenova/bge-reranker-base:

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { Pool } from 'pg';
 import request from 'supertest';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../app.ts';
@@ -9,6 +10,9 @@ import { hashSessionToken, SESSION_COOKIE_NAME } from '../../utils/auth.ts';
 const app = createApp();
 const allowedOrigin = env.allowedOrigins[0] ?? 'http://localhost:3000';
 const createdUserIds: string[] = [];
+const adminPool = new Pool({
+  connectionString: env.MIGRATION_DATABASE_URL ?? env.DATABASE_URL,
+});
 
 function uniqueEmail(prefix = 'session-test'): string {
   return `${prefix}-${crypto.randomUUID()}@example.com`;
@@ -33,10 +37,11 @@ describe('sessionAuth (requireAuth) & /api/auth/me integration', () => {
   afterEach(async () => {
     if (createdUserIds.length === 0) return;
     const ids = createdUserIds.splice(0, createdUserIds.length);
-    await appPool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [ids]);
+    await adminPool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [ids]);
   });
 
   afterAll(async () => {
+    await adminPool.end();
     await appPool.end();
   });
 
@@ -94,7 +99,7 @@ describe('sessionAuth (requireAuth) & /api/auth/me integration', () => {
       signup.headers['set-cookie'] as unknown as string[] | undefined
     );
 
-    await appPool.query(
+    await adminPool.query(
       "UPDATE sessions SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1",
       [hashSessionToken(rawToken)]
     );

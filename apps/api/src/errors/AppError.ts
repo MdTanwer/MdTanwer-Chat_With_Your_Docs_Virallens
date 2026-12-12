@@ -62,6 +62,13 @@ export class AppError extends Error {
     return new AppError(409, message, { code });
   }
 
+  static payloadTooLarge(
+    message = 'Request payload too large',
+    code = 'PAYLOAD_TOO_LARGE'
+  ): AppError {
+    return new AppError(413, message, { code });
+  }
+
   static tooManyRequests(
     message = 'Too many requests',
     code = 'RATE_LIMITED'
@@ -94,6 +101,8 @@ function defaultCodeForStatus(statusCode: number): string {
       return 'NOT_FOUND';
     case 409:
       return 'CONFLICT';
+    case 413:
+      return 'PAYLOAD_TOO_LARGE';
     case 429:
       return 'RATE_LIMITED';
     default:

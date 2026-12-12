@@ -1,13 +1,10 @@
 import { GoogleAuth } from 'google-auth-library';
 import OpenAI from 'openai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import type { LlmCallOptions } from '@repo/shared';
 import { env } from '../config/env.ts';
 
-export interface LlmCallOptions {
-  maxTokens?: number;
-  temperature?: number;
-  signal?: AbortSignal;
-}
+export type { LlmCallOptions };
 
 const googleAuth = new GoogleAuth();
 

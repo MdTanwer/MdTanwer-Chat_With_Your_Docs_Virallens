@@ -9,6 +9,8 @@ const { mockEnv, mockLogger, mockFindActiveUserBySessionHash } = vi.hoisted(() =
     allowedOriginSet: new Set(['http://localhost:3000']),
     AUTH_RATE_LIMIT_WINDOW_MS: 60_000,
     AUTH_RATE_LIMIT_MAX: 2,
+    UPLOAD_RATE_LIMIT_WINDOW_MS: 60_000,
+    UPLOAD_RATE_LIMIT_MAX: 2,
   },
   mockLogger: {
     info: vi.fn(),
@@ -29,7 +31,11 @@ vi.mock('../../repositories/session.ts', () => ({
 import { errorHandler, notFoundHandler } from '../../middleware/errorHandler.ts';
 import { securityHeaders } from '../../middleware/helmet.ts';
 import { originCheck } from '../../middleware/originCheck.ts';
-import { authEmailRateLimiter, authRateLimiter } from '../../middleware/rateLimit.ts';
+import {
+  authEmailRateLimiter,
+  authRateLimiter,
+  uploadRateLimiter,
+} from '../../middleware/rateLimit.ts';
 import { requireAuth, SESSION_COOKIE_NAME } from '../../middleware/sessionAuth.ts';
 import { hashSessionToken } from '../../utils/auth.ts';
 
@@ -277,6 +283,31 @@ describe('middleware unit tests', () => {
       expect(r2.status).toBe(200);
       expect(r3.status).toBe(429);
       expect(r3.body.code).toBe('RATE_LIMITED');
+    });
+
+    it('uploadRateLimiter keys by req.user.id and returns 429 RATE_LIMITED when exceeded', async () => {
+      const app = express();
+      app.use((req, _res, next) => {
+        req.user = {
+          id: 'upload-user-1',
+          email: 'u1@example.com',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        };
+        next();
+      });
+      app.post('/upload', uploadRateLimiter, (_req, res) =>
+        res.status(200).json({ ok: true })
+      );
+      app.use(errorHandler);
+
+      const u1 = await request(app).post('/upload');
+      const u2 = await request(app).post('/upload');
+      const u3 = await request(app).post('/upload');
+
+      expect(u1.status).toBe(200);
+      expect(u2.status).toBe(200);
+      expect(u3.status).toBe(429);
+      expect(u3.body.code).toBe('RATE_LIMITED');
     });
   });
 

@@ -2,8 +2,28 @@ import { createApp } from './app.ts';
 import { env } from './config/env.ts';
 import { logger } from './config/logger.ts';
 import { closePools } from './db/pool.ts';
+import { assertEmbeddingModelConsistency } from './services/embeddings.ts';
+import { shutdownOnnxPool } from './services/onnx-pool.ts';
+import { getBoss, stopBoss } from './workers/boss.ts';
+import { registerIngestionWorker } from './workers/ingestion.ts';
+import { registerPurgeWorker } from './workers/purge.ts';
 
 const app = createApp();
+
+async function bootstrap() {
+  await assertEmbeddingModelConsistency();
+
+  const boss = getBoss();
+  await boss.start();
+  await registerIngestionWorker();
+  await registerPurgeWorker();
+  logger.info('pg-boss ingestion and purge workers started');
+}
+
+void bootstrap().catch((err) => {
+  logger.fatal({ err }, 'Failed to bootstrap API workers');
+  process.exit(1);
+});
 
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, 'API server listening');
@@ -28,6 +48,8 @@ async function shutdown(signal: string): Promise<void> {
       logger.error({ err: closeErr }, 'Error closing HTTP server');
     }
     try {
+      await stopBoss();
+      await shutdownOnnxPool();
       await closePools();
       clearTimeout(forceExitTimer);
       process.exit(closeErr ? 1 : 0);

@@ -1,17 +1,14 @@
 import { PDFDocument } from 'pdf-lib';
 import { z } from 'zod';
-import type { ParsedPage } from '@repo/shared';
+import type {
+  ParsedPage,
+  ParsedPdfResult,
+  PdfValidationResult,
+} from '@repo/shared';
 import { env } from '../config/env.ts';
 import { AppError } from '../errors/AppError.ts';
 
-export interface PdfValidationResult {
-  pageCount: number;
-}
-
-export interface ParsedPdfResult {
-  pageCount: number;
-  pages: ParsedPage[];
-}
+export type { ParsedPdfResult, PdfValidationResult };
 
 const PDF_MAGIC_PREFIX = '%PDF-';
 const PDF_HEADER_SCAN_BYTES = 1024;

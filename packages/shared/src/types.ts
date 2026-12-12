@@ -147,3 +147,37 @@ export interface RerankableChunk {
 export type RerankedChunk<T extends RerankableChunk> = T & {
   rerankScore: number;
 };
+
+export interface RerankOptions {
+  maxCandidates?: number;
+}
+
+export interface LlmCallOptions {
+  maxTokens?: number;
+  temperature?: number;
+  signal?: AbortSignal;
+}
+
+export interface PdfValidationResult {
+  pageCount: number;
+}
+
+export interface ParsedPdfResult {
+  pageCount: number;
+  pages: ParsedPage[];
+}
+
+export interface IngestJobPayload {
+  userId: string;
+  documentId: string;
+  versionId: string;
+  storageKey: string;
+  pageCount: number;
+  title: string;
+  originalFilename: string;
+}
+
+export interface PurgeJobPayload {
+  userId: string;
+  documentId: string;
+}

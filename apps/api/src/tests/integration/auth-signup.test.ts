@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { Pool } from 'pg';
 import request from 'supertest';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../app.ts';
@@ -9,6 +10,9 @@ import { SESSION_COOKIE_NAME } from '../../utils/auth.ts';
 const app = createApp();
 const allowedOrigin = env.allowedOrigins[0] ?? 'http://localhost:3000';
 const createdUserIds: string[] = [];
+const adminPool = new Pool({
+  connectionString: env.MIGRATION_DATABASE_URL ?? env.DATABASE_URL,
+});
 
 function uniqueEmail(prefix = 'signup-test'): string {
   return `${prefix}-${crypto.randomUUID()}@example.com`;
@@ -33,10 +37,11 @@ describe('POST /api/auth/signup integration', () => {
   afterEach(async () => {
     if (createdUserIds.length === 0) return;
     const ids = createdUserIds.splice(0, createdUserIds.length);
-    await appPool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [ids]);
+    await adminPool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [ids]);
   });
 
   afterAll(async () => {
+    await adminPool.end();
     await appPool.end();
   });
 
@@ -106,7 +111,7 @@ describe('POST /api/auth/signup integration', () => {
       .send({ email: `  ${email.toUpperCase()} `, password: 'Password123!' });
 
     expect(second.status).toBe(409);
-    expect(second.body.error.code).toBe('EMAIL_ALREADY_EXISTS');
+    expect(second.body.code).toBe('EMAIL_ALREADY_EXISTS');
   });
 
   it('returns 400 for invalid email or weak password without creating DB rows', async () => {
