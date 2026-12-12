@@ -23,14 +23,29 @@ import {
   type IngestJobPayload,
 } from './boss.ts';
 
+const activeIngestions = new Map<string, Set<AbortController>>();
+
+/** Aborts any in-flight ingestion job for `documentId` (called immediately on delete). */
+export function cancelActiveIngestion(documentId: string): void {
+  const controllers = activeIngestions.get(documentId);
+  if (!controllers) return;
+  for (const controller of controllers) {
+    controller.abort();
+  }
+}
+
 async function generateDiscoveryMetadata(
   title: string,
-  sampleText: string
+  sampleText: string,
+  signal?: AbortSignal
 ): Promise<{
   summary: string | null;
   topics: string[];
   suggestedQuestions: string[];
 }> {
+  if (signal?.aborted) {
+    throw new DOMException('Discovery aborted', 'AbortError');
+  }
   if (!sampleText.trim()) {
     return { summary: null, topics: [], suggestedQuestions: [] };
   }
@@ -46,6 +61,8 @@ async function generateDiscoveryMetadata(
         temperature: env.DISCOVERY_TEMPERATURE,
         timeoutMs: env.DISCOVERY_TIMEOUT_MS,
         maxRetries: env.DISCOVERY_MAX_RETRIES,
+        jsonMode: true,
+        signal,
       }
     );
 
@@ -64,6 +81,9 @@ async function generateDiscoveryMetadata(
       suggestedQuestions: parsed.data.suggestedQuestions.slice(0, 3),
     };
   } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
     logger.warn({ err }, 'Auto-discovery metadata generation skipped');
     return { summary: null, topics: [], suggestedQuestions: [] };
   }
@@ -93,8 +113,17 @@ export async function processIngestionJob(
     originalFilename,
   } = payload;
 
+  const controller = new AbortController();
+  let controllers = activeIngestions.get(documentId);
+  if (!controllers) {
+    controllers = new Set();
+    activeIngestions.set(documentId, controllers);
+  }
+  controllers.add(controller);
+  const { signal } = controller;
+
   try {
-    if (await isDocumentDeleted(userId, documentId)) {
+    if (signal.aborted || (await isDocumentDeleted(userId, documentId))) {
       logger.info({ documentId, versionId }, 'Skipping ingestion for deleted document');
       return;
     }
@@ -104,10 +133,12 @@ export async function processIngestionJob(
     const parsed = await parsePdfWithDocling(
       pdfBuffer,
       pageCount,
-      originalFilename
+      originalFilename,
+      signal
     );
 
-    if (await isDocumentDeleted(userId, documentId)) {
+    if (signal.aborted || (await isDocumentDeleted(userId, documentId))) {
+      logger.info({ documentId, versionId }, 'Stopping ingestion after delete');
       return;
     }
 
@@ -136,16 +167,22 @@ export async function processIngestionJob(
       return;
     }
 
+    if (signal.aborted || (await isDocumentDeleted(userId, documentId))) {
+      return;
+    }
+
     await reportProgress(userId, versionId, 55, 'Embedding chunks');
     const embeddings = await embedDocumentChunks(
       chunks.map((c) => c.contextualContent),
       async (completed, total) => {
+        if (signal.aborted) return;
         const pct = 55 + Math.round((completed / Math.max(1, total)) * 25);
         await reportProgress(userId, versionId, pct, 'Embedding chunks');
-      }
+      },
+      signal
     );
 
-    if (await isDocumentDeleted(userId, documentId)) {
+    if (signal.aborted || (await isDocumentDeleted(userId, documentId))) {
       return;
     }
 
@@ -154,7 +191,11 @@ export async function processIngestionJob(
       .slice(0, 5)
       .map((c) => c.rawContent)
       .join('\n\n');
-    const discovery = await generateDiscoveryMetadata(title, sampleText);
+    const discovery = await generateDiscoveryMetadata(title, sampleText, signal);
+
+    if (signal.aborted || (await isDocumentDeleted(userId, documentId))) {
+      return;
+    }
 
     const injectionFlaggedByChunk = chunks.map((c) =>
       flaggedPages.has(c.pageNumber)
@@ -178,11 +219,29 @@ export async function processIngestionJob(
       'Ingestion job finished'
     );
   } catch (err) {
+    if (
+      signal.aborted ||
+      (await isDocumentDeleted(userId, documentId).catch(() => false))
+    ) {
+      logger.info(
+        { documentId, versionId },
+        'Ingestion cancelled because document was deleted'
+      );
+      return;
+    }
     const safeMsg =
       err instanceof Error ? err.message : 'PDF ingestion failed';
     logger.error({ documentId, versionId, err, reason: safeMsg }, 'Ingestion job failed');
     await markVersionFailed(userId, versionId, safeMsg).catch(() => undefined);
     throw err;
+  } finally {
+    const active = activeIngestions.get(documentId);
+    if (active) {
+      active.delete(controller);
+      if (active.size === 0) {
+        activeIngestions.delete(documentId);
+      }
+    }
   }
 }
 

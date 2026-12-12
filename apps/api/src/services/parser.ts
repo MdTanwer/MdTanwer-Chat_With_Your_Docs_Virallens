@@ -42,9 +42,32 @@ class NonRetryableParseError extends Error {
 let activeParseJobs = 0;
 const parseWaitQueue: Array<() => void> = [];
 
-async function withParseConcurrency<T>(fn: () => Promise<T>): Promise<T> {
+async function withParseConcurrency<T>(
+  fn: () => Promise<T>,
+  signal?: AbortSignal
+): Promise<T> {
+  if (signal?.aborted) {
+    throw new DOMException('Parsing aborted', 'AbortError');
+  }
   if (activeParseJobs >= MAX_CONCURRENT_PARSE_JOBS) {
-    await new Promise<void>((resolve) => parseWaitQueue.push(resolve));
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        const idx = parseWaitQueue.indexOf(wake);
+        if (idx >= 0) parseWaitQueue.splice(idx, 1);
+        reject(new DOMException('Parsing aborted', 'AbortError'));
+      };
+      const wake = () => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      parseWaitQueue.push(wake);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+  if (signal?.aborted) {
+    const next = parseWaitQueue.shift();
+    next?.();
+    throw new DOMException('Parsing aborted', 'AbortError');
   }
   activeParseJobs += 1;
   try {
@@ -167,8 +190,21 @@ function parseRetryAfterMs(headerVal: string | null): number | null {
   return null;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Sleep aborted', 'AbortError'));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Sleep aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /**
@@ -179,13 +215,17 @@ function sleep(ms: number): Promise<void> {
 export async function parsePdfWithDocling(
   buffer: Buffer,
   pageCount: number,
-  filename = 'document.pdf'
+  filename = 'document.pdf',
+  signal?: AbortSignal
 ): Promise<ParsedPdfResult> {
   return withParseConcurrency(async () => {
     const endpoint = `${env.DOCLING_URL.replace(/\/+$/, '')}/v1/convert/file`;
 
     let lastError: unknown;
     for (let attempt = 0; attempt <= DOCLING_MAX_RETRIES; attempt += 1) {
+      if (signal?.aborted) {
+        throw new DOMException('Parsing aborted', 'AbortError');
+      }
       try {
         const formData = new FormData();
         const blob = new Blob([new Uint8Array(buffer)], {
@@ -195,11 +235,16 @@ export async function parsePdfWithDocling(
         formData.append('to_formats', 'md');
         formData.append('do_ocr', 'true');
         formData.append('do_table_structure', 'true');
+        formData.append('md_page_break_placeholder', '<!-- page break -->');
+
+        const fetchSignal = signal
+          ? AbortSignal.any([AbortSignal.timeout(env.DOCLING_TIMEOUT_MS), signal])
+          : AbortSignal.timeout(env.DOCLING_TIMEOUT_MS);
 
         const response = await fetch(endpoint, {
           method: 'POST',
           body: formData,
-          signal: AbortSignal.timeout(env.DOCLING_TIMEOUT_MS),
+          signal: fetchSignal,
         });
 
         const isTransientStatus =
@@ -209,7 +254,7 @@ export async function parsePdfWithDocling(
             response.headers.get('retry-after')
           );
           const jitter = Math.floor(Math.random() * 200);
-          await sleep(retryAfter ?? 500 * 2 ** attempt + jitter);
+          await sleep(retryAfter ?? 500 * 2 ** attempt + jitter, signal);
           continue;
         }
 
@@ -265,13 +310,17 @@ export async function parsePdfWithDocling(
 
         return { pageCount, pages };
       } catch (err) {
-        if (err instanceof AppError || err instanceof NonRetryableParseError) {
+        if (
+          signal?.aborted ||
+          err instanceof AppError ||
+          err instanceof NonRetryableParseError
+        ) {
           throw err;
         }
         lastError = err;
         if (attempt < DOCLING_MAX_RETRIES) {
           const jitter = Math.floor(Math.random() * 200);
-          await sleep(500 * 2 ** attempt + jitter);
+          await sleep(500 * 2 ** attempt + jitter, signal);
           continue;
         }
       }
@@ -280,5 +329,5 @@ export async function parsePdfWithDocling(
     throw lastError instanceof Error
       ? lastError
       : new Error('Failed to parse PDF with docling-serve');
-  });
+  }, signal);
 }

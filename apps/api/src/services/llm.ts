@@ -55,6 +55,7 @@ export async function generateCompletion(
       messages,
       max_tokens: options.maxTokens ?? env.LLM_MAX_TOKENS,
       temperature: options.temperature ?? 0.2,
+      ...(options.jsonMode ? { response_format: { type: 'json_object' } } : {}),
       ...(extraBody ? { extra_body: extraBody } : {}),
     } as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
     { signal: options.signal }

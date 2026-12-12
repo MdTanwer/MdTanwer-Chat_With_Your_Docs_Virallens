@@ -139,6 +139,41 @@ describe('parser & quotas unit tests', () => {
       expect(result.pages.map((p) => p.pageNumber)).toEqual([1, 2]);
     });
 
+    it('sends md_page_break_placeholder and splits combined md_content across page numbers', async () => {
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            document: {
+              md_content:
+                '## Page One\nFinancial revenue rose to $42M in Q4 across North America.\n<!-- page break -->\n## Page Two\nOperating expenses fell 12% year over year in Q4.',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+      const buf = await createSamplePdfBuffer(2);
+      const result = await parsePdfWithDocling(buf, 2, 'q4.pdf');
+
+      const init = fetchMock.mock.calls[0]?.[1];
+      const formBody = init?.body as FormData;
+      expect(formBody.get('md_page_break_placeholder')).toBe(
+        '<!-- page break -->'
+      );
+      expect(result.pages).toEqual([
+        {
+          pageNumber: 1,
+          markdown:
+            '## Page One\nFinancial revenue rose to $42M in Q4 across North America.',
+        },
+        {
+          pageNumber: 2,
+          markdown:
+            '## Page Two\nOperating expenses fell 12% year over year in Q4.',
+        },
+      ]);
+    });
+
     it('retries network errors/timeouts and throws after retry exhaustion', async () => {
       const fetchMock = vi
         .spyOn(globalThis, 'fetch')
@@ -147,6 +182,33 @@ describe('parser & quotas unit tests', () => {
       const buf = await createSamplePdfBuffer(1);
       await expect(parsePdfWithDocling(buf, 1)).rejects.toThrow('fetch failed');
       expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('stops immediately without retrying when caller AbortSignal is aborted', async () => {
+      const controller = new AbortController();
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementationOnce((_url, init) => {
+          return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Aborted', 'AbortError')),
+              { once: true }
+            );
+          });
+        });
+
+      const buf = await createSamplePdfBuffer(1);
+      const parsePromise = parsePdfWithDocling(
+        buf,
+        1,
+        'doc.pdf',
+        controller.signal
+      );
+      controller.abort();
+
+      await expect(parsePromise).rejects.toThrow();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('rejects empty Docling response and blank PDFs (< 50 chars/page) without retry', async () => {

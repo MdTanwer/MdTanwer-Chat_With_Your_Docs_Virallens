@@ -173,6 +173,7 @@ export interface LlmCallOptions {
   temperature?: number;
   timeoutMs?: number;
   maxRetries?: number;
+  jsonMode?: boolean;
   signal?: AbortSignal;
 }
 

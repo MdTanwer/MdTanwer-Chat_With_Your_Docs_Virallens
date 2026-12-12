@@ -21,17 +21,27 @@ const EMBED_BATCH_SIZE = 8;
 /** Embeds document chunks without the BGE query instruction prefix. */
 export async function embedDocumentChunks(
   texts: string[],
-  onProgress?: (completed: number, total: number) => void | Promise<void>
+  onProgress?: (completed: number, total: number) => void | Promise<void>,
+  signal?: AbortSignal
 ): Promise<number[][]> {
+  if (signal?.aborted) {
+    throw new DOMException('Embedding aborted', 'AbortError');
+  }
   if (texts.length === 0) return [];
   if (!onProgress || texts.length <= EMBED_BATCH_SIZE) {
     const vectors = validateVectors(await runEmbed(texts));
+    if (signal?.aborted) {
+      throw new DOMException('Embedding aborted', 'AbortError');
+    }
     await onProgress?.(texts.length, texts.length);
     return vectors;
   }
 
   const allVectors: number[][] = [];
   for (let start = 0; start < texts.length; start += EMBED_BATCH_SIZE) {
+    if (signal?.aborted) {
+      throw new DOMException('Embedding aborted', 'AbortError');
+    }
     const batch = texts.slice(start, start + EMBED_BATCH_SIZE);
     const batchVectors = validateVectors(await runEmbed(batch));
     allVectors.push(...batchVectors);

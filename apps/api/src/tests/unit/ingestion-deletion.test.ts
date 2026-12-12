@@ -21,9 +21,9 @@ const {
     EMBEDDING_MODEL: 'Xenova/bge-base-en-v1.5',
     MAX_FILE_SIZE_MB: 20,
     DISCOVERY_MAX_EXCERPT_CHARS: 2000,
-    DISCOVERY_MAX_TOKENS: 250,
+    DISCOVERY_MAX_TOKENS: 350,
     DISCOVERY_TEMPERATURE: 0.1,
-    DISCOVERY_TIMEOUT_MS: 30_000,
+    DISCOVERY_TIMEOUT_MS: 90_000,
     DISCOVERY_MAX_RETRIES: 0,
   },
   mockIsDocumentDeleted: vi.fn(),
@@ -88,7 +88,10 @@ vi.mock('../../services/llm.ts', () => ({
 import { buildDiscoveryMessages } from '../../prompts/discovery.ts';
 import { deleteDocumentForUser } from '../../services/deletion.ts';
 import { resolveSafeStoragePath, resolveStorageKey } from '../../utils/storage.ts';
-import { processIngestionJob } from '../../workers/ingestion.ts';
+import {
+  cancelActiveIngestion,
+  processIngestionJob,
+} from '../../workers/ingestion.ts';
 
 describe('ingestion, deletion & storage unit tests', () => {
   beforeEach(() => {
@@ -212,7 +215,7 @@ describe('ingestion, deletion & storage unit tests', () => {
             content: expect.stringContaining('Clean content here.'),
           }),
         ],
-        expect.any(Object)
+        expect.objectContaining({ jsonMode: true })
       );
 
       expect(mockActivateVersionWithChunks).toHaveBeenCalledWith(
@@ -226,6 +229,45 @@ describe('ingestion, deletion & storage unit tests', () => {
           suggestedQuestions: ['What is the summary?'],
         })
       );
+    });
+
+    it('aborts in-flight parsing immediately and exits cleanly without retry when deleted or cancelled', async () => {
+      mockIsDocumentDeleted.mockResolvedValue(false);
+      mockReadPdfFromStorage.mockResolvedValue(Buffer.from('%PDF-1.4'));
+
+      let observedSignal: AbortSignal | undefined;
+      let rejectParse!: (err: unknown) => void;
+      mockParsePdfWithDocling.mockImplementationOnce(
+        (_buf: Buffer, _pages: number, _name?: string, signal?: AbortSignal) => {
+          observedSignal = signal;
+          return new Promise((_resolve, reject) => {
+            rejectParse = reject;
+            signal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Parsing aborted', 'AbortError')),
+              { once: true }
+            );
+          });
+        }
+      );
+
+      const jobPromise = processIngestionJob(basePayload);
+      await vi.waitFor(() => {
+        expect(observedSignal).toBeDefined();
+      });
+      expect(observedSignal?.aborted).toBe(false);
+
+      mockSoftDelete.mockResolvedValueOnce(true);
+      await deleteDocumentForUser('user-1', 'doc-1');
+
+      expect(observedSignal?.aborted).toBe(true);
+      rejectParse(new DOMException('Parsing aborted', 'AbortError'));
+      await expect(jobPromise).resolves.toBeUndefined();
+      expect(mockMarkVersionFailed).not.toHaveBeenCalled();
+      expect(mockActivateVersionWithChunks).not.toHaveBeenCalled();
+
+      // Safe no-op when cancelling a document without active jobs
+      cancelActiveIngestion('non-existent-doc');
     });
   });
 

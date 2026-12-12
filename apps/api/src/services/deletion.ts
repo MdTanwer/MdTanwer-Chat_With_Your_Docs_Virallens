@@ -1,11 +1,13 @@
 import { AppError } from '../errors/AppError.ts';
 import { softDeleteDocumentAndMaskCitations } from '../repositories/document.ts';
 import { enqueuePurgeJob } from '../workers/boss.ts';
+import { cancelActiveIngestion } from '../workers/ingestion.ts';
 
 /**
  * Stage 1 of two-stage deletion:
- * Immediately soft-deletes the document (`deleted_at = NOW()`), masks citations
- * in chat messages, and enqueues an idempotent async purge job.
+ * Immediately soft-deletes the document (`deleted_at = NOW()`), aborts any
+ * in-flight ingestion job for that document, masks citations in chat messages,
+ * and enqueues an idempotent async purge job.
  */
 export async function deleteDocumentForUser(
   userId: string,
@@ -16,5 +18,6 @@ export async function deleteDocumentForUser(
     throw AppError.notFound('Document not found', 'DOCUMENT_NOT_FOUND');
   }
 
+  cancelActiveIngestion(documentId);
   await enqueuePurgeJob({ userId, documentId });
 }
