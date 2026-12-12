@@ -56,6 +56,8 @@ CREATE TABLE document_versions (
     embedding_model TEXT NOT NULL,
     page_count INT,
     status TEXT NOT NULL CHECK (status IN ('uploading', 'processing', 'ready', 'superseded', 'failed')),
+    processing_progress SMALLINT NOT NULL DEFAULT 0 CHECK (processing_progress >= 0 AND processing_progress <= 100),
+    processing_stage TEXT,
     is_active BOOLEAN NOT NULL DEFAULT FALSE,
     error_message TEXT,
     summary TEXT,
