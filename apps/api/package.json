@@ -15,13 +15,16 @@
     "db:migrate": "tsx src/db/migrate.ts"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@repo/shared": "workspace:*",
     "argon2": "^0.43.0",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.5.0",
     "express": "^5.1.0",
     "express-rate-limit": "^7.5.0",
+    "google-auth-library": "^11.4.0",
     "helmet": "^8.1.0",
+    "openai": "^7.74.0",
     "pg": "^8.14.0",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",

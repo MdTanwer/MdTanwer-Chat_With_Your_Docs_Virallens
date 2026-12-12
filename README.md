@@ -82,6 +82,7 @@ Every quote from early users in the product brief maps directly to a concrete en
 - **Drop-In OpenAI-Compatible SSE API**: `vLLM` exposes a production `/v1/chat/completions` streaming endpoint out of the box, so `apps/api` talks to it via the standard `openai` SDK with zero custom Python FastAPI/streaming wrapper code to maintain.
 - **Cloud Run Startup & Memory Efficiency**: Running with `--enforce-eager` skips slow CUDA-graph compilation on cold starts while maximizing available VRAM for context length (`--max-model-len 16384`).
 - **Client Budget & Requirements Dependent**: Ultimately, the choice of inference runtime and hosting (self-hosted `vLLM` on Cloud Run L4 vs. lightweight `transformers`/CPU setups vs. managed LLM APIs) depends on the client's budget, expected concurrency, latency targets, and data-privacy requirements—our `LLM_BASE_URL` abstraction lets you swap providers without changing application logic.
+- **Local Dev vs. Production Cost Split**: Local development uses the **Hugging Face Inference API** (`https://router.huggingface.co/v1`) to avoid Cloud Run L4 GPU costs during development, while production runs **self-hosted `vLLM` on Google Cloud Run (L4 GPU)**.
 
 ### Deployment Checks (First Deploy)
 1. **Single-Process API + Worker**: Express starts `pg-boss` workers in the same Node process (graceful shutdown on `SIGTERM`, which `docker compose stop` sends), sharing the `uploads` volume, while CPU ONNX inference runs in a pre-loaded `worker_threads` pool so the HTTP event loop never stalls.
@@ -684,10 +685,10 @@ COOKIE_SECURE=false                    # true in production
 SESSION_TTL_DAYS=7
 UPLOAD_DIR=/data/uploads
 
-# Synthesis LLM (Cloud Run vLLM serving Qwen3-8B in production; local/remote OpenAI-compatible URL in dev)
-LLM_BASE_URL=http://host.docker.internal:8000/v1  # In prod: https://<vllm-service>-<hash>.a.run.app/v1
+# Synthesis LLM (Hugging Face Inference API for local dev to avoid GPU cost; Cloud Run vLLM in production)
+LLM_BASE_URL=https://router.huggingface.co/v1     # In prod: https://<vllm-service>-<hash>.a.run.app/v1
 LLM_AUTH_MODE=api-key                             # api-key (local dev) | gcp-iam (Cloud Run OIDC via google-auth-library)
-LLM_API_KEY=local-vllm-token                      # Used when LLM_AUTH_MODE=api-key
+LLM_API_KEY=hf_your_huggingface_token             # Hugging Face token for local dev when LLM_AUTH_MODE=api-key
 LLM_MODEL=Qwen/Qwen3-8B                           # Disable thinking mode via chat_template_kwargs for clean citations
 LLM_TIMEOUT_MS=120000                             # Tolerates Cloud Run GPU cold start when min-instances=0
 

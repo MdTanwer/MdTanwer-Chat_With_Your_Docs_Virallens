@@ -7,14 +7,19 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "dev": "pnpm db:up && pnpm db:migrate && pnpm dev:app",
+    "dev": "pnpm infra:up && pnpm ai:pull && pnpm db:migrate && pnpm dev:app",
     "dev:app": "pnpm --filter @repo/api --filter @repo/web --parallel dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
-    "db:up": "docker compose up -d --wait postgres",
-    "db:down": "docker compose down",
+    "infra:up": "pnpm db:up && pnpm ai:up",
+    "infra:down": "pnpm db:down && pnpm ai:down",
+    "ai:up": "docker compose -f compose/ollama.yml up -d --wait",
+    "ai:down": "docker compose -f compose/ollama.yml down",
+    "ai:pull": "docker compose -f compose/ollama.yml exec -T ollama ollama pull qwen2.5:1.5b",
+    "db:up": "docker compose -f compose/postgres.yml up -d --wait",
+    "db:down": "docker compose -f compose/postgres.yml down",
     "db:migrate": "pnpm --filter @repo/api db:migrate",
     "eval": "tsx eval/run-eval.ts",
     "eval:nli": "tsx eval/verify-nli-eval.ts"

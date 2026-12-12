@@ -39,6 +39,26 @@ const EnvSchema = z.object({
   HEALTH_CHECK_TIMEOUT_MS: z.coerce.number().int().min(200).default(2_000),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(10_000),
   JSON_BODY_LIMIT: z.string().min(1).default('1mb'),
+  LLM_BASE_URL: z
+    .string()
+    .url()
+    .default('http://127.0.0.1:11434/v1'),
+  LLM_AUTH_MODE: z.enum(['api-key', 'gcp-iam']).default('api-key'),
+  LLM_API_KEY: z.string().optional(),
+  LLM_MODEL: z.string().min(1).default('qwen2.5:1.5b'),
+  LLM_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(120_000),
+  LLM_MAX_TOKENS: z.coerce.number().int().min(64).max(8192).default(1024),
+  EMBEDDING_MODEL: z.string().min(1).default('Xenova/bge-base-en-v1.5'),
+  EMBEDDING_DIMENSIONS: z.coerce.number().int().min(64).default(768),
+  RERANKER_MODEL: z.string().min(1).default('Xenova/bge-reranker-base'),
+  RERANK_ABSTENTION_THRESHOLD: z.coerce.number().min(0).max(1).default(0.35),
+  COSINE_ABSTENTION_THRESHOLD: z.coerce.number().min(0).max(1).default(0.45),
+  NLI_MODEL_ID: z.string().min(1).default('Xenova/nli-deberta-v3-small'),
+  NLI_ENTAILMENT_THRESHOLD: z.coerce.number().min(0).max(1).default(0.5),
+  NLI_CONTRADICTION_THRESHOLD: z.coerce.number().min(0).max(1).default(0.5),
+  ONNX_POOL_SIZE: z.coerce.number().int().min(1).max(8).default(1),
+  ONNX_INTRA_OP_THREADS: z.coerce.number().int().min(1).max(8).default(2),
+  HF_CACHE_DIR: z.string().optional(),
 });
 
 const DEV_DEFAULT_ALLOWED_ORIGIN = 'http://localhost:3000,http://localhost';
