@@ -3,6 +3,10 @@ import type {
   ApiErrorResponse,
   AuthMeResponse,
   AuthUser,
+  ChatMessage,
+  ConversationSummary,
+  DocumentDetailResponse,
+  DocumentSummaryItem,
   LoginInput,
   SignupInput,
 } from '@repo/shared';
@@ -80,6 +84,96 @@ export const api = {
       return requestJson<AuthMeResponse>({
         url: '/api/auth/me',
         method: 'GET',
+      });
+    },
+  },
+  documents: {
+    list(): Promise<{ documents: DocumentSummaryItem[] }> {
+      return requestJson<{ documents: DocumentSummaryItem[] }>({
+        url: '/api/documents',
+        method: 'GET',
+      });
+    },
+    get(id: string): Promise<DocumentDetailResponse> {
+      return requestJson<DocumentDetailResponse>({
+        url: `/api/documents/${encodeURIComponent(id)}`,
+        method: 'GET',
+      });
+    },
+    upload(
+      file: File,
+      onProgress?: (percent: number) => void
+    ): Promise<{ document: DocumentSummaryItem }> {
+      const formData = new FormData();
+      formData.append('file', file);
+      return requestJson<{ document: DocumentSummaryItem }>({
+        url: '/api/documents/upload',
+        method: 'POST',
+        data: formData,
+        headers: { 'Content-Type': undefined },
+        onUploadProgress: (evt) => {
+          if (onProgress && evt.total) {
+            onProgress(Math.round((evt.loaded * 100) / evt.total));
+          }
+        },
+      });
+    },
+    uploadVersion(
+      documentId: string,
+      file: File,
+      onProgress?: (percent: number) => void
+    ): Promise<{ document: DocumentSummaryItem }> {
+      const formData = new FormData();
+      formData.append('file', file);
+      return requestJson<{ document: DocumentSummaryItem }>({
+        url: `/api/documents/${encodeURIComponent(documentId)}/versions`,
+        method: 'POST',
+        data: formData,
+        headers: { 'Content-Type': undefined },
+        onUploadProgress: (evt) => {
+          if (onProgress && evt.total) {
+            onProgress(Math.round((evt.loaded * 100) / evt.total));
+          }
+        },
+      });
+    },
+    retry(documentId: string): Promise<{ document: DocumentSummaryItem }> {
+      return requestJson<{ document: DocumentSummaryItem }>({
+        url: `/api/documents/${encodeURIComponent(documentId)}/retry`,
+        method: 'POST',
+      });
+    },
+    remove(documentId: string): Promise<void> {
+      return requestJson<void>({
+        url: `/api/documents/${encodeURIComponent(documentId)}`,
+        method: 'DELETE',
+      });
+    },
+  },
+  conversations: {
+    list(): Promise<{ conversations: ConversationSummary[] }> {
+      return requestJson<{ conversations: ConversationSummary[] }>({
+        url: '/api/conversations',
+        method: 'GET',
+      });
+    },
+    create(title?: string): Promise<{ conversation: ConversationSummary }> {
+      return requestJson<{ conversation: ConversationSummary }>({
+        url: '/api/conversations',
+        method: 'POST',
+        data: title ? { title } : {},
+      });
+    },
+    messages(id: string): Promise<{ messages: ChatMessage[] }> {
+      return requestJson<{ messages: ChatMessage[] }>({
+        url: `/api/conversations/${encodeURIComponent(id)}/messages`,
+        method: 'GET',
+      });
+    },
+    remove(id: string): Promise<void> {
+      return requestJson<void>({
+        url: `/api/conversations/${encodeURIComponent(id)}`,
+        method: 'DELETE',
       });
     },
   },

@@ -1,111 +1,315 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { AuthMeResponse } from '@repo/shared';
+import type {
+  AuthMeResponse,
+  CitationItem,
+  ConversationSummary,
+  DocumentSummaryItem,
+} from '@repo/shared';
 import { api } from '@/lib/api';
-import { Badge } from '@/components/ui/Badge';
+import { useChatStream } from '@/lib/useChatStream';
+import { ChatPane } from '@/components/ChatPane';
+import { DocumentList } from '@/components/DocumentList';
+import { BrandDocumentIcon } from '@/components/icons';
+import { SourceInspector } from '@/components/SourceInspector';
 import { Button } from '@/components/ui/Button';
+import { UploadModal } from '@/components/UploadModal';
 
 export default function WorkspacePage() {
   const router = useRouter();
   const [session, setSession] = useState<AuthMeResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const [documents, setDocuments] = useState<DocumentSummaryItem[]>([]);
+  const [docsLoading, setDocsLoading] = useState(true);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(
+    null
+  );
+
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [versionTargetDoc, setVersionTargetDoc] =
+    useState<DocumentSummaryItem | null>(null);
+  const [inspectedCitation, setInspectedCitation] =
+    useState<CitationItem | null>(null);
+
+  const {
+    messages,
+    setMessages,
+    streaming,
+    error: streamError,
+    sendMessage,
+    stopStreaming,
+  } = useChatStream();
+
+  const refreshDocuments = useCallback(async () => {
+    try {
+      const data = await api.documents.list();
+      setDocuments(data.documents);
+    } catch {
+      // handled gracefully; empty list remains
+    } finally {
+      setDocsLoading(false);
+    }
+  }, []);
+
+  const refreshQuotas = useCallback(async () => {
+    try {
+      const me = await api.auth.me();
+      setSession(me);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const loadConversationMessages = useCallback(
+    async (convId: string) => {
+      try {
+        const res = await api.conversations.messages(convId);
+        setMessages(res.messages);
+      } catch {
+        setMessages([]);
+      }
+    },
+    [setMessages]
+  );
 
   useEffect(() => {
     let active = true;
-    api.auth
-      .me()
-      .then((data) => {
-        if (active) setSession(data);
-      })
-      .catch(() => {
-        if (active) setSession(null);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    async function init() {
+      try {
+        const me = await api.auth.me();
+        if (!active) return;
+        setSession(me);
+
+        const [docsRes, convsRes] = await Promise.all([
+          api.documents.list().catch(() => ({ documents: [] })),
+          api.conversations.list().catch(() => ({ conversations: [] })),
+        ]);
+        if (!active) return;
+
+        setDocuments(docsRes.documents);
+        setDocsLoading(false);
+        setConversations(convsRes.conversations);
+
+        const firstConv = convsRes.conversations[0];
+        if (firstConv) {
+          setActiveConversationId(firstConv.id);
+          await loadConversationMessages(firstConv.id);
+        }
+      } catch {
+        if (active) {
+          router.replace('/login');
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    }
+
+    void init();
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadConversationMessages, router]);
+
+  const hasPendingDocs = useMemo(
+    () =>
+      documents.some(
+        (d) => d.status === 'uploading' || d.status === 'processing'
+      ),
+    [documents]
+  );
+
+  useEffect(() => {
+    if (!hasPendingDocs) return;
+    const timer = setInterval(() => {
+      void refreshDocuments();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [hasPendingDocs, refreshDocuments]);
+
+  const readyDocuments = useMemo(
+    () => documents.filter((d) => d.status === 'ready'),
+    [documents]
+  );
 
   async function handleLogout() {
     setLoggingOut(true);
     try {
       await api.auth.logout();
-      setSession(null);
-      router.push('/login');
+      router.replace('/login');
       router.refresh();
     } finally {
       setLoggingOut(false);
     }
   }
 
-  return (
-    <main className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-6 py-16">
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <Badge tone="indigo">Next.js + TypeScript + Tailwind CSS</Badge>
-        <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-900">
-          Chat With Your Documents
-        </h1>
+  function handleToggleSelect(docId: string) {
+    setSelectedDocIds((prev) =>
+      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
+    );
+  }
 
-        {loading ? (
-          <p className="mt-4 text-sm text-slate-500">Checking session…</p>
-        ) : session ? (
-          <div className="mt-4 space-y-5">
-            <p className="text-sm text-slate-600">
-              Signed in as{' '}
-              <span className="font-semibold text-slate-900">
-                {session.user.email}
-              </span>
-            </p>
-            <div className="flex flex-wrap gap-4 text-xs text-slate-600">
-              <span className="rounded-md bg-slate-100 px-3 py-1.5 font-medium">
-                Documents: {session.quotas.docsUsed} / {session.quotas.docsLimit}
-              </span>
-              <span className="rounded-md bg-slate-100 px-3 py-1.5 font-medium">
-                Messages today: {session.quotas.messagesToday} /{' '}
-                {session.quotas.messagesDailyLimit}
-              </span>
-            </div>
-            <div>
-              <Button
-                type="button"
-                variant="secondary"
-                loading={loggingOut}
-                onClick={handleLogout}
-              >
-                Sign out
-              </Button>
-            </div>
+  async function handleRetry(docId: string) {
+    await api.documents.retry(docId);
+    await refreshDocuments();
+  }
+
+  async function handleDeleteDoc(docId: string) {
+    await api.documents.remove(docId);
+    setSelectedDocIds((prev) => prev.filter((id) => id !== docId));
+    await Promise.all([refreshDocuments(), refreshQuotas()]);
+    if (activeConversationId) {
+      await loadConversationMessages(activeConversationId);
+    }
+  }
+
+  async function handleSelectConversation(convId: string) {
+    setActiveConversationId(convId);
+    await loadConversationMessages(convId);
+  }
+
+  async function handleNewConversation() {
+    const { conversation } = await api.conversations.create();
+    setConversations((prev) => [conversation, ...prev]);
+    setActiveConversationId(conversation.id);
+    setMessages([]);
+  }
+
+  async function handleDeleteConversation(convId: string) {
+    await api.conversations.remove(convId);
+    setConversations((prev) => {
+      const remaining = prev.filter((c) => c.id !== convId);
+      const next = remaining[0] ?? null;
+      setActiveConversationId(next?.id ?? null);
+      if (next) {
+        void loadConversationMessages(next.id);
+      } else {
+        setMessages([]);
+      }
+      return remaining;
+    });
+  }
+
+  async function handleSendQuestion(question: string, overrideDocIds?: string[]) {
+    let convId = activeConversationId;
+    if (!convId) {
+      const { conversation } = await api.conversations.create(
+        question.slice(0, 60)
+      );
+      setConversations((prev) => [conversation, ...prev]);
+      setActiveConversationId(conversation.id);
+      convId = conversation.id;
+    }
+
+    await sendMessage({
+      conversationId: convId,
+      question,
+      documentIds: overrideDocIds ?? selectedDocIds,
+      onDone: () => {
+        void refreshQuotas();
+      },
+    });
+  }
+
+  if (authLoading || !session) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50">
+        <p className="text-sm text-slate-500">Loading workspace…</p>
+      </main>
+    );
+  }
+
+  return (
+    <div className="flex h-screen flex-col bg-slate-50">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#5046E5] text-white">
+            <BrandDocumentIcon />
           </div>
-        ) : (
-          <>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-              Multi-tenant, verifiable RAG document assistant. Sign in or create an
-              account to upload PDFs, ask questions in plain language, and inspect
-              page-level citations.
-            </p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Link
-                href="/login"
-                className="inline-flex h-10 items-center justify-center rounded-lg bg-[#5046E5] px-4 text-sm font-medium text-white shadow-xs transition hover:bg-[#4338CA]"
-              >
-                Sign in
-              </Link>
-              <Link
-                href="/signup"
-                className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-900 shadow-xs transition hover:bg-slate-50"
-              >
-                Create an account
-              </Link>
-            </div>
-          </>
-        )}
-      </div>
-    </main>
+          <span className="text-sm font-semibold text-slate-900">
+            Chat With Your Documents
+          </span>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span className="hidden text-xs text-slate-500 sm:inline">
+            {session.user.email}
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            loading={loggingOut}
+            onClick={() => void handleLogout()}
+          >
+            Sign out
+          </Button>
+        </div>
+      </header>
+
+      <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <DocumentList
+          documents={documents}
+          selectedDocIds={selectedDocIds}
+          docsUsed={session.quotas.docsUsed}
+          docsLimit={session.quotas.docsLimit}
+          loading={docsLoading}
+          onToggleSelect={handleToggleSelect}
+          onOpenUpload={() => {
+            setVersionTargetDoc(null);
+            setUploadOpen(true);
+          }}
+          onUploadVersion={(doc) => {
+            setVersionTargetDoc(doc);
+            setUploadOpen(true);
+          }}
+          onRetry={handleRetry}
+          onDelete={handleDeleteDoc}
+          onSelectStarterQuestion={(q, docId) => {
+            setSelectedDocIds([docId]);
+            void handleSendQuestion(q, [docId]);
+          }}
+        />
+
+        <ChatPane
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          messages={messages}
+          readyDocuments={readyDocuments}
+          selectedDocIds={selectedDocIds}
+          streaming={streaming}
+          streamError={streamError}
+          messagesToday={session.quotas.messagesToday}
+          messagesDailyLimit={session.quotas.messagesDailyLimit}
+          onSelectConversation={(id) => void handleSelectConversation(id)}
+          onNewConversation={handleNewConversation}
+          onDeleteConversation={handleDeleteConversation}
+          onSendQuestion={(q) => handleSendQuestion(q)}
+          onStopStreaming={stopStreaming}
+          onInspectCitation={setInspectedCitation}
+        />
+      </main>
+
+      <UploadModal
+        open={uploadOpen}
+        existingDocuments={documents}
+        targetDocument={versionTargetDoc}
+        onClose={() => setUploadOpen(false)}
+        onUploaded={() => {
+          void Promise.all([refreshDocuments(), refreshQuotas()]);
+        }}
+      />
+
+      <SourceInspector
+        citation={inspectedCitation}
+        onClose={() => setInspectedCitation(null)}
+      />
+    </div>
   );
 }
