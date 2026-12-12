@@ -7,11 +7,15 @@ export interface SafeMarkdownProps {
   onSelectCitation?: (citationIndex: number) => void;
 }
 
+const UNSAFE_HTML_BLOCK_REGEX =
+  /<(script|style)[^>]*>[\s\S]*?<\/\1>/gi;
 const UNSAFE_HTML_TAG_REGEX =
   /<\/?(?:img|iframe|script|style|object|embed|svg|link|meta|form)[^>]*>/gi;
 
 function sanitizeText(raw: string): string {
-  return raw.replace(UNSAFE_HTML_TAG_REGEX, '');
+  return raw
+    .replace(UNSAFE_HTML_BLOCK_REGEX, '')
+    .replace(UNSAFE_HTML_TAG_REGEX, '');
 }
 
 function isSafeUrl(rawUrl: string): boolean {
