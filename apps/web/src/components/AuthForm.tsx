@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -13,7 +13,6 @@ import { ApiClientError, api } from '@/lib/api';
 import { EyeIcon, EyeOffIcon } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { Modal } from '@/components/ui/Modal';
 
 export interface AuthFormProps {
   mode: 'login' | 'signup';
@@ -32,7 +31,23 @@ export function AuthForm({ mode }: AuthFormProps) {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [forgotOpen, setForgotOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api.auth
+      .me()
+      .then(() => {
+        if (active) {
+          router.replace('/');
+        }
+      })
+      .catch(() => {
+        // Not signed in; stay on login/signup page
+      });
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,6 +80,19 @@ export function AuthForm({ mode }: AuthFormProps) {
       router.refresh();
     } catch (error) {
       if (error instanceof ApiClientError) {
+        const nextFieldErrors: FieldErrors = {};
+        if (error.details?.email?.[0]) {
+          nextFieldErrors.email = error.details.email[0];
+        }
+        if (error.details?.password?.[0]) {
+          nextFieldErrors.password = error.details.password[0];
+        }
+        if (error.code === 'EMAIL_ALREADY_EXISTS' && !nextFieldErrors.email) {
+          nextFieldErrors.email = error.message;
+        }
+        if (Object.keys(nextFieldErrors).length > 0) {
+          setFieldErrors(nextFieldErrors);
+        }
         setFormError(error.message);
       } else {
         setFormError('Unable to reach the server. Make sure the API is running.');
@@ -75,8 +103,7 @@ export function AuthForm({ mode }: AuthFormProps) {
   }
 
   return (
-    <>
-      <div>
+    <div>
         <h2 className="text-2xl font-bold tracking-tight text-slate-900">
           {isLogin ? 'Sign in' : 'Create an account'}
         </h2>
@@ -100,46 +127,28 @@ export function AuthForm({ mode }: AuthFormProps) {
             required
           />
 
-          <div>
-            <Input
-              id={`${mode}-password`}
-              name="password"
-              type={showPassword ? 'text' : 'password'}
-              label="Password"
-              autoComplete={isLogin ? 'current-password' : 'new-password'}
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              error={fieldErrors.password}
-              required
-              rightAdornment={
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="rounded p-1 text-slate-400 transition hover:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5046E5]"
-                >
-                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-                </button>
-              }
-            />
-
-            {isLogin ? (
-              <div className="mt-2 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setForgotOpen(true)}
-                  className="text-xs font-medium text-[#5046E5] transition hover:text-[#4338CA]"
-                >
-                  Forgot password?
-                </button>
-              </div>
-            ) : (
-              <p className="mt-2 text-xs text-slate-500">
-                Use 8–128 characters.
-              </p>
-            )}
-          </div>
+          <Input
+            id={`${mode}-password`}
+            name="password"
+            type={showPassword ? 'text' : 'password'}
+            label="Password"
+            autoComplete={isLogin ? 'current-password' : 'new-password'}
+            placeholder="••••••••"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            error={fieldErrors.password}
+            required
+            rightAdornment={
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="rounded p-1 text-slate-400 transition hover:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5046E5]"
+              >
+                {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+              </button>
+            }
+          />
 
           {formError && (
             <div
@@ -173,23 +182,5 @@ export function AuthForm({ mode }: AuthFormProps) {
           {isLogin ? 'Create an account' : 'Sign in'}
         </Link>
       </div>
-
-      <Modal
-        open={forgotOpen}
-        title="Password reset"
-        onClose={() => setForgotOpen(false)}
-      >
-        <p className="text-sm leading-6 text-slate-600">
-          Self-service email password resets are disabled in V1 so no external
-          mail SaaS sees account metadata. Create a new account or contact your
-          workspace administrator to rotate credentials.
-        </p>
-        <div className="mt-5 flex justify-end">
-          <Button variant="primary" size="sm" onClick={() => setForgotOpen(false)}>
-            Got it
-          </Button>
-        </div>
-      </Modal>
-    </>
   );
 }

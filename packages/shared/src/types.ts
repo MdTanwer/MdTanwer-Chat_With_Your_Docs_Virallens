@@ -11,3 +11,15 @@ export interface AuthUser {
   email: string;
   createdAt: string;
 }
+
+export interface UserQuotas {
+  docsUsed: number;
+  docsLimit: number;
+  messagesToday: number;
+  messagesDailyLimit: number;
+}
+
+export interface AuthMeResponse {
+  user: AuthUser;
+  quotas: UserQuotas;
+}

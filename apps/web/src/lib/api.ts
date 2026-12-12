@@ -1,6 +1,7 @@
 import axios, { AxiosError, type AxiosRequestConfig } from 'axios';
 import type {
   ApiErrorResponse,
+  AuthMeResponse,
   AuthUser,
   LoginInput,
   SignupInput,
@@ -73,6 +74,12 @@ export const api = {
       return requestJson<void>({
         url: '/api/auth/logout',
         method: 'POST',
+      });
+    },
+    me(): Promise<AuthMeResponse> {
+      return requestJson<AuthMeResponse>({
+        url: '/api/auth/me',
+        method: 'GET',
       });
     },
   },
