@@ -1,3 +1,4 @@
+import axios, { AxiosError, type AxiosRequestConfig } from 'axios';
 import type {
   ApiErrorResponse,
   AuthUser,
@@ -19,61 +20,60 @@ export class ApiClientError extends Error {
   }
 }
 
-async function requestJson<T>(
-  path: string,
-  init: RequestInit = {}
-): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init.headers ?? {}),
-    },
-  });
+export const apiClient = axios.create({
+  withCredentials: true,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
 
-  if (!response.ok) {
-    let payload: ApiErrorResponse = {
-      error: `Request failed with status ${response.status}`,
-    };
-    try {
-      const parsed = (await response.json()) as Partial<ApiErrorResponse>;
-      if (parsed && typeof parsed.error === 'string') {
-        payload = {
-          error: parsed.error,
-          code: parsed.code,
-          details: parsed.details,
-        };
-      }
-    } catch {
-      // Ignore non-JSON error responses (e.g., 502 from reverse proxy when API is offline)
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error: unknown) => {
+    if (error instanceof AxiosError && error.response) {
+      const { status, data } = error.response;
+      const parsed = data as Partial<ApiErrorResponse> | undefined;
+      const payload: ApiErrorResponse =
+        parsed && typeof parsed.error === 'string'
+          ? {
+              error: parsed.error,
+              code: parsed.code,
+              details: parsed.details,
+            }
+          : { error: `Request failed with status ${status}` };
+
+      return Promise.reject(new ApiClientError(status, payload));
     }
-    throw new ApiClientError(response.status, payload);
+    return Promise.reject(error);
   }
+);
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  return (await response.json()) as T;
+async function requestJson<T>(config: AxiosRequestConfig): Promise<T> {
+  const response = await apiClient.request<T>(config);
+  return response.data;
 }
 
 export const api = {
   auth: {
     login(input: LoginInput): Promise<{ user: AuthUser }> {
-      return requestJson<{ user: AuthUser }>('/api/auth/login', {
+      return requestJson<{ user: AuthUser }>({
+        url: '/api/auth/login',
         method: 'POST',
-        body: JSON.stringify(input),
+        data: input,
       });
     },
     signup(input: SignupInput): Promise<{ user: AuthUser }> {
-      return requestJson<{ user: AuthUser }>('/api/auth/signup', {
+      return requestJson<{ user: AuthUser }>({
+        url: '/api/auth/signup',
         method: 'POST',
-        body: JSON.stringify(input),
+        data: input,
       });
     },
     logout(): Promise<void> {
-      return requestJson<void>('/api/auth/logout', { method: 'POST' });
+      return requestJson<void>({
+        url: '/api/auth/logout',
+        method: 'POST',
+      });
     },
   },
 };

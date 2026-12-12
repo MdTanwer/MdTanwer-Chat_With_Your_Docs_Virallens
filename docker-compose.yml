@@ -1,2 +1,21 @@
-# Docker Compose stack (caddy, web, api, docling, postgres; optional local vllm profile)
-# To be configured during foundation milestone (v0.1-foundation).
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.0-pg16
+    container_name: chatdocs-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdevpassword}
+      POSTGRES_DB: ${POSTGRES_DB:-chatdocs}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-chatdocs}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:

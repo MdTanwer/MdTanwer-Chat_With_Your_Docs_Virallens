@@ -7,13 +7,22 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "dev": "pnpm -r --parallel dev",
+    "dev": "pnpm db:up && pnpm db:migrate && pnpm dev:app",
+    "dev:app": "pnpm --filter @repo/api --filter @repo/web --parallel dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
+    "db:up": "docker compose up -d --wait postgres",
+    "db:down": "docker compose down",
     "db:migrate": "pnpm --filter @repo/api db:migrate",
     "eval": "tsx eval/run-eval.ts",
     "eval:nli": "tsx eval/verify-nli-eval.ts"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "argon2",
+      "esbuild"
+    ]
   }
 }

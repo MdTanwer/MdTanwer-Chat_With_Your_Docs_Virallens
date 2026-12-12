@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+**/.next
+**/dist
+coverage
+eval
+*.md
+*.pdf

@@ -1,2 +1,115 @@
-// Zod environment validation (LLM_MODEL, LLM_AUTH_MODE, quotas, thresholds, trustProxy)
-export {};
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRootEnv = path.resolve(__dirname, '../../../../.env');
+dotenv.config({ path: repoRootEnv });
+dotenv.config();
+
+const EnvSchema = z.object({
+  NODE_ENV: z
+    .enum(['development', 'production', 'test'])
+    .default('development'),
+  LOG_LEVEL: z
+    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+    .optional(),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  MIGRATION_DATABASE_URL: z.string().min(1).optional(),
+  PGBOSS_DATABASE_URL: z.string().min(1).optional(),
+  ALLOWED_ORIGIN: z.string().min(1).optional(),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(1),
+  COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+  SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
+  MAX_DOCS_PER_USER: z.coerce.number().int().min(1).default(20),
+  MAX_MESSAGES_PER_DAY: z.coerce.number().int().min(1).default(100),
+  DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(15),
+  DB_IDLE_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(30_000),
+  DB_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(500).default(5_000),
+  DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(30_000),
+  AUTH_RATE_LIMIT_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .default(15 * 60 * 1000),
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(20),
+  ARGON2_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  HEALTH_CHECK_TIMEOUT_MS: z.coerce.number().int().min(200).default(2_000),
+  SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(10_000),
+  JSON_BODY_LIMIT: z.string().min(1).default('1mb'),
+});
+
+const DEV_DEFAULT_ALLOWED_ORIGIN = 'http://localhost:3000,http://localhost';
+
+function parseAllowedOrigins(raw: string): string[] {
+  const origins: string[] = [];
+  for (const entry of raw.split(',')) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    try {
+      origins.push(new URL(trimmed).origin);
+    } catch {
+      throw new Error(`Invalid origin in ALLOWED_ORIGIN: "${trimmed}"`);
+    }
+  }
+  if (origins.length === 0) {
+    throw new Error('ALLOWED_ORIGIN must contain at least one valid origin');
+  }
+  return origins;
+}
+
+export type AppEnv = Omit<
+  z.infer<typeof EnvSchema>,
+  'COOKIE_SECURE' | 'ALLOWED_ORIGIN'
+> & {
+  ALLOWED_ORIGIN: string;
+  COOKIE_SECURE: boolean;
+  allowedOrigins: string[];
+  allowedOriginSet: ReadonlySet<string>;
+};
+
+const parsed = EnvSchema.safeParse(process.env);
+if (!parsed.success) {
+  console.error(
+    'Invalid environment configuration:',
+    parsed.error.flatten().fieldErrors
+  );
+  process.exit(1);
+}
+
+const rawAllowedOrigin =
+  parsed.data.ALLOWED_ORIGIN ??
+  (parsed.data.NODE_ENV === 'production' ? '' : DEV_DEFAULT_ALLOWED_ORIGIN);
+
+if (!rawAllowedOrigin) {
+  console.error(
+    'Invalid environment configuration: ALLOWED_ORIGIN is required in production'
+  );
+  process.exit(1);
+}
+
+let allowedOrigins: string[];
+try {
+  allowedOrigins = parseAllowedOrigins(rawAllowedOrigin);
+} catch (err) {
+  console.error(
+    'Invalid environment configuration:',
+    err instanceof Error ? err.message : err
+  );
+  process.exit(1);
+}
+
+const cookieSecure =
+  parsed.data.COOKIE_SECURE !== undefined
+    ? parsed.data.COOKIE_SECURE === 'true'
+    : parsed.data.NODE_ENV === 'production';
+
+export const env: AppEnv = {
+  ...parsed.data,
+  ALLOWED_ORIGIN: rawAllowedOrigin,
+  COOKIE_SECURE: cookieSecure,
+  allowedOrigins,
+  allowedOriginSet: new Set(allowedOrigins),
+};

@@ -16,6 +16,11 @@ export const PasswordSchema = z
   .min(PASSWORD_MIN_LENGTH, `Password must be at least ${PASSWORD_MIN_LENGTH} characters`)
   .max(PASSWORD_MAX_LENGTH, `Password must be at most ${PASSWORD_MAX_LENGTH} characters`);
 
+export const SignupPasswordSchema = PasswordSchema.refine(
+  (value) => /[a-zA-Z]/.test(value) && /[^a-zA-Z\s]/.test(value),
+  'Password must include at least one letter and one number or symbol'
+);
+
 export const LoginSchema = z.object({
   email: EmailSchema,
   password: PasswordSchema,
@@ -23,7 +28,7 @@ export const LoginSchema = z.object({
 
 export const SignupSchema = z.object({
   email: EmailSchema,
-  password: PasswordSchema,
+  password: SignupPasswordSchema,
 });
 
 export type LoginInput = z.infer<typeof LoginSchema>;

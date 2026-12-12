@@ -72,6 +72,17 @@ Every quote from early users in the product brief maps directly to a concrete en
 | **AI & ML Stack** | • **Synthesis**: **Self-hosted vLLM (`Qwen/Qwen3-8B`) on Cloud Run L4 GPU** via standard `openai` SDK (`LLM_BASE_URL`, `LLM_AUTH_MODE=gcp-iam` OIDC or `LLM_API_KEY`, `enable_thinking: false`, `--enforce-eager`, `120s` timeout)<br>• **Embeddings (Pinned for V1)**: **ONNX `Xenova/bge-base-en-v1.5`** (`VECTOR(768)`, L2-normalized, BGE query prefix)<br>• **Reranker**: **ONNX `Xenova/bge-reranker-base`** cross-encoder<br>• **Citation NLI**: **ONNX `Xenova/nli-deberta-v3-small`**<br>*(All three ONNX models run inside a dedicated Node.js `worker_threads` pool on VM CPU with `allow_spinning: "0"`)* | **100% self-hosted end-to-end** — zero third-party AI/parsing keys, zero document bytes leave our GCP project, 24 GB of Cloud Run L4 VRAM stays dedicated to `Qwen/Qwen3-8B`, and `worker_threads` isolation keeps Express SSE event-loop lag < 50 ms. |
 | **Auth & Security** | Email + Password (`argon2`) + **Revocable Opaque Session Cookie** (`sessions` table) + **`Origin` CSRF check** + **`trust proxy`** + **`express-rate-limit`** | Instant revocation on logout, protected against cross-origin CSRF and proxy IP-spoofing. |
 
+### Why `pg` Instead of an ORM (e.g. Prisma)
+- **Explicit Per-Transaction RLS (`withTenantDb`)**: Every tenant-scoped query runs inside `withTenantDb(userId, fn)` (`BEGIN` → `SET LOCAL app.current_user_id` → query → `COMMIT`) to enforce `FORCE ROW LEVEL SECURITY`. Using `pg` directly keeps this transaction boundary explicit and avoids accidentally issuing un-scoped ORM queries outside the RLS context.
+- **Native PostgreSQL & `pgvector` Features**: The schema relies on `VECTOR(768)` columns, HNSW indexes (`vector_cosine_ops`), `GENERATED ALWAYS AS ... STORED` `TSVECTOR` columns with GIN indexes, partial unique indexes (`WHERE is_active = TRUE`), and composite foreign keys `(id, user_id)`. ORMs such as Prisma do not natively model or migrate these without falling back to raw SQL.
+- **Repository Isolation & Pool Control**: All SQL is already encapsulated in `apps/api/src/repositories/`, giving us direct control over hybrid search queries and connection pool lifetimes (ensuring connections are never held open during LLM SSE streaming).
+
+### Why `vLLM` Instead of Raw Hugging Face `transformers`
+- **Continuous Batching & PagedAttention**: `vLLM` batches concurrent streaming requests dynamically and manages KV-cache memory in non-contiguous pages, delivering much higher throughput and lower tail latency on a single 24 GB L4 GPU than raw `transformers` (`model.generate()`), which processes requests sequentially or wastes VRAM on padded batches.
+- **Drop-In OpenAI-Compatible SSE API**: `vLLM` exposes a production `/v1/chat/completions` streaming endpoint out of the box, so `apps/api` talks to it via the standard `openai` SDK with zero custom Python FastAPI/streaming wrapper code to maintain.
+- **Cloud Run Startup & Memory Efficiency**: Running with `--enforce-eager` skips slow CUDA-graph compilation on cold starts while maximizing available VRAM for context length (`--max-model-len 16384`).
+- **Client Budget & Requirements Dependent**: Ultimately, the choice of inference runtime and hosting (self-hosted `vLLM` on Cloud Run L4 vs. lightweight `transformers`/CPU setups vs. managed LLM APIs) depends on the client's budget, expected concurrency, latency targets, and data-privacy requirements—our `LLM_BASE_URL` abstraction lets you swap providers without changing application logic.
+
 ### Deployment Checks (First Deploy)
 1. **Single-Process API + Worker**: Express starts `pg-boss` workers in the same Node process (graceful shutdown on `SIGTERM`, which `docker compose stop` sends), sharing the `uploads` volume, while CPU ONNX inference runs in a pre-loaded `worker_threads` pool so the HTTP event loop never stalls.
 2. **Proxy & Rate Limiting**: Caddy is the **only** proxy in front of Express, so `app.set('trust proxy', 1)` is exact. Express reads the client IP from Caddy's `X-Forwarded-For`, and the `api` and `docling` ports are never published outside the Docker network. Authenticated limits (`/chat`, `/upload`) are keyed by `req.user.id`; IP limits apply only to `/api/auth/*`.
@@ -477,9 +488,13 @@ Chat_With_Your_Docs_Virallens/
 │   │   └── src/
 │   │       ├── config/             # Zod env validation (LLM_MODEL, LLM_AUTH_MODE, quotas, thresholds, trustProxy)
 │   │       ├── db/                 # pg Pool, withTenantDb RLS helper, SQL migrations
-│   │       ├── middleware/         # sessionAuth, originCheck, rateLimit, quotas, helmet
-│   │       ├── routes/             # auth, documents, conversations, chat (3-phase SSE)
-│   │       ├── services/
+│   │       ├── errors/             # Global AppError operational error class
+│   │       ├── middleware/         # sessionAuth, originCheck, rateLimit, quotas, helmet, errorHandler
+│   │       ├── routes/             # Thin Express routers (auth, health, documents, conversations, chat)
+│   │       ├── controllers/        # HTTP request/response handlers (validation, cookies, status codes)
+│   │       ├── repositories/       # PostgreSQL data-access layer (users, sessions, health, docs, chunks)
+│   │       ├── utils/              # Shared backend helpers (Argon2id password hashing, session/auth utils)
+│   │       ├── services/           # Business logic, auth, RAG pipeline, and ML orchestration
 │   │       │   ├── parser.ts       # PDF parser (TypeScript client -> private docling-serve + pdf-lib page-count check)
 │   │       │   ├── chunker.ts      # Table-aware hierarchical Markdown chunker
 │   │       │   ├── sanitizer.ts    # Unicode strip + injection heuristic scanner
