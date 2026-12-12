@@ -1,11 +1,9 @@
 'use client';
 
 import { Fragment, type ReactNode } from 'react';
+import type { SafeMarkdownProps } from '@repo/shared';
 
-export interface SafeMarkdownProps {
-  content: string;
-  onSelectCitation?: (citationIndex: number) => void;
-}
+export type { SafeMarkdownProps };
 
 const UNSAFE_HTML_BLOCK_REGEX =
   /<(script|style)[^>]*>[\s\S]*?<\/\1>/gi;

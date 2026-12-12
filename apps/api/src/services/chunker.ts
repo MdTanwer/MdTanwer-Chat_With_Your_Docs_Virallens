@@ -4,6 +4,8 @@ import type {
   ChunkDocumentOptions,
   DocumentChunk,
   ParsedPage,
+  RawSegment,
+  TokenCounter,
 } from '@repo/shared';
 import { countBgeTokens } from './tokenizer.ts';
 
@@ -19,8 +21,6 @@ export type {
 const DEFAULT_PROSE_TARGET_TOKENS = 425;
 const DEFAULT_PROSE_OVERLAP_TOKENS = 60;
 const DEFAULT_TABLE_MAX_TOKENS = 450;
-
-type TokenCounter = (text: string) => number | Promise<number>;
 
 function sha256(text: string): string {
   return crypto.createHash('sha256').update(text).digest('hex');
@@ -52,13 +52,6 @@ function buildContextualContent(
 ): string {
   const sectionLabel = sectionPath ?? 'Root';
   return `[Document: ${documentTitle} | Section: ${sectionLabel} | Page: ${pageNumber}]\n${rawContent}`;
-}
-
-interface RawSegment {
-  blockType: ChunkBlockType;
-  sectionPath: string | null;
-  content: string;
-  isCodeBlock?: boolean;
 }
 
 function updateHeadingStack(

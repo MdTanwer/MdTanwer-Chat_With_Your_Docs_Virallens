@@ -24,13 +24,13 @@ async function getAuthApiKey(): Promise<string> {
   return env.LLM_API_KEY || 'local-dev-token';
 }
 
-async function createClient(): Promise<OpenAI> {
+async function createClient(options: LlmCallOptions = {}): Promise<OpenAI> {
   const apiKey = await getAuthApiKey();
   return new OpenAI({
     baseURL: env.LLM_BASE_URL,
     apiKey,
-    timeout: env.LLM_TIMEOUT_MS,
-    maxRetries: 2,
+    timeout: options.timeoutMs ?? env.LLM_TIMEOUT_MS,
+    maxRetries: options.maxRetries ?? 2,
   });
 }
 
@@ -46,7 +46,7 @@ export async function generateCompletion(
   messages: ChatCompletionMessageParam[],
   options: LlmCallOptions = {}
 ): Promise<string> {
-  const client = await createClient();
+  const client = await createClient(options);
   const extraBody = buildExtraBody();
 
   const completion = await client.chat.completions.create(
@@ -68,7 +68,7 @@ export async function* streamCompletion(
   messages: ChatCompletionMessageParam[],
   options: LlmCallOptions = {}
 ): AsyncGenerator<string> {
-  const client = await createClient();
+  const client = await createClient(options);
   const extraBody = buildExtraBody();
 
   const stream = await client.chat.completions.create(

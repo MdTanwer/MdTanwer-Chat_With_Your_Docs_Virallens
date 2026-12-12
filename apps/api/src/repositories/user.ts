@@ -1,21 +1,13 @@
 import type { PoolClient } from 'pg';
+import type {
+  UserQuotaCounts,
+  UserRow,
+  UserWithPasswordRow,
+} from '@repo/shared';
 import { appPool } from '../db/pool.ts';
 import { withTenantDb } from '../db/tenant.ts';
 
-export interface UserRow {
-  id: string;
-  email: string;
-  created_at: Date;
-}
-
-export interface UserWithPasswordRow extends UserRow {
-  password_hash: string;
-}
-
-export interface UserQuotaCounts {
-  docsUsed: number;
-  messagesToday: number;
-}
+export type { UserQuotaCounts, UserRow, UserWithPasswordRow };
 
 export async function insertUser(
   email: string,

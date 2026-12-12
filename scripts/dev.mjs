@@ -13,10 +13,14 @@ function runSync(command, args) {
 
 function cleanupStaleContainers() {
   // Remove leftover containers from earlier runs/projects without deleting named volumes
-  spawnSync('docker', ['rm', '-f', 'chatdocs-postgres', 'chatdocs-ollama'], {
-    stdio: 'ignore',
-    shell: isWin,
-  });
+  spawnSync(
+    'docker',
+    ['rm', '-f', 'chatdocs-postgres', 'chatdocs-ollama', 'chatdocs-docling'],
+    {
+      stdio: 'ignore',
+      shell: isWin,
+    }
+  );
 }
 
 function bringInfraDown() {

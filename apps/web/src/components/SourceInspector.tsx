@@ -1,14 +1,11 @@
 'use client';
 
-import type { CitationItem } from '@repo/shared';
+import type { CitationItem, SourceInspectorProps } from '@repo/shared';
 import { DocumentFileIcon } from '@/components/icons';
 import { Badge } from '@/components/ui/Badge';
 import { Drawer } from '@/components/ui/Drawer';
 
-export interface SourceInspectorProps {
-  citation: CitationItem | null;
-  onClose: () => void;
-}
+export type { SourceInspectorProps };
 
 /** Click-to-inspect Source Inspector panel with page/section & injection_flagged warning banner. */
 export function SourceInspector({ citation, onClose }: SourceInspectorProps) {

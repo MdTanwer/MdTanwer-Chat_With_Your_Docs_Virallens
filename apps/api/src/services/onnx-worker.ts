@@ -1,4 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads';
+import type { OnnxWorkerConfig, OnnxWorkerRequest } from '@repo/shared';
 import {
   AutoModelForSequenceClassification,
   AutoTokenizer,
@@ -7,24 +8,7 @@ import {
   type FeatureExtractionPipeline,
 } from '@huggingface/transformers';
 
-interface WorkerConfig {
-  embeddingModel: string;
-  rerankerModel: string;
-  nliModel: string;
-  intraOpThreads: number;
-  cacheDir?: string;
-}
-
-type WorkerRequest =
-  | { id: number; task: 'embed'; texts: string[] }
-  | { id: number; task: 'rerank'; query: string; passages: string[] }
-  | {
-      id: number;
-      task: 'nli';
-      pairs: Array<{ premise: string; hypothesis: string }>;
-    };
-
-const config = workerData as WorkerConfig;
+const config = workerData as OnnxWorkerConfig;
 
 if (config.cacheDir) {
   hfEnv.cacheDir = config.cacheDir;
@@ -146,7 +130,7 @@ async function handleNli(
   });
 }
 
-parentPort?.on('message', async (msg: WorkerRequest) => {
+parentPort?.on('message', async (msg: OnnxWorkerRequest) => {
   try {
     let result: unknown;
     if (msg.task === 'embed') {

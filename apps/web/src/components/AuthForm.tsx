@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import {
   LoginSchema,
   SignupSchema,
+  type AuthFieldErrors,
+  type AuthFormProps,
   type LoginInput,
   type SignupInput,
 } from '@repo/shared';
@@ -14,11 +16,7 @@ import { EyeIcon, EyeOffIcon } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 
-export interface AuthFormProps {
-  mode: 'login' | 'signup';
-}
-
-type FieldErrors = Partial<Record<'email' | 'password', string>>;
+export type { AuthFormProps };
 
 /** Reusable Sign in / Create an account form backed by @repo/shared schemas. */
 export function AuthForm({ mode }: AuthFormProps) {
@@ -28,7 +26,7 @@ export function AuthForm({ mode }: AuthFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -58,7 +56,7 @@ export function AuthForm({ mode }: AuthFormProps) {
     const parsed = schema.safeParse({ email, password });
 
     if (!parsed.success) {
-      const nextErrors: FieldErrors = {};
+      const nextErrors: AuthFieldErrors = {};
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
         if ((key === 'email' || key === 'password') && !nextErrors[key]) {
@@ -80,7 +78,7 @@ export function AuthForm({ mode }: AuthFormProps) {
       router.refresh();
     } catch (error) {
       if (error instanceof ApiClientError) {
-        const nextFieldErrors: FieldErrors = {};
+        const nextFieldErrors: AuthFieldErrors = {};
         if (error.details?.email?.[0]) {
           nextFieldErrors.email = error.details.email[0];
         }

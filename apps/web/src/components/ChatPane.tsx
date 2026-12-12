@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type {
   ChatMessage,
+  ChatPaneProps,
   CitationItem,
   ConversationSummary,
   DocumentSummaryItem,
@@ -17,25 +18,9 @@ import { SafeMarkdown } from '@/components/SafeMarkdown';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 
-const MAX_QUESTION_CHARS = 2000;
+export type { ChatPaneProps };
 
-export interface ChatPaneProps {
-  conversations: ConversationSummary[];
-  activeConversationId: string | null;
-  messages: ChatMessage[];
-  readyDocuments: DocumentSummaryItem[];
-  selectedDocIds: string[];
-  streaming: boolean;
-  streamError: string | null;
-  messagesToday: number;
-  messagesDailyLimit: number;
-  onSelectConversation: (id: string) => void;
-  onNewConversation: () => Promise<void>;
-  onDeleteConversation: (id: string) => Promise<void>;
-  onSendQuestion: (question: string) => Promise<void>;
-  onStopStreaming: () => void;
-  onInspectCitation: (citation: CitationItem) => void;
-}
+const MAX_QUESTION_CHARS = 2000;
 
 /** SSE streaming chat pane with inline citation badges & verification warning pills. */
 export function ChatPane({
@@ -188,13 +173,29 @@ export function ChatPane({
                   <p className="whitespace-pre-wrap leading-6">{msg.content}</p>
                 ) : (
                   <div className="space-y-2.5">
-                    {(msg.abstained || msg.unverified || msg.sourceDeleted) && (
+                    {(msg.isAutoSummary ||
+                      msg.contradictsSource ||
+                      msg.unverified ||
+                      msg.abstained ||
+                      msg.sourceDeleted) && (
                       <div className="flex flex-wrap gap-1.5">
+                        {msg.isAutoSummary && (
+                          <Badge tone="indigo">
+                            Auto-generated document summary
+                          </Badge>
+                        )}
+                        {msg.contradictsSource && (
+                          <span title={msg.verificationReason ?? undefined}>
+                            <Badge tone="danger">⚠ contradicts source</Badge>
+                          </span>
+                        )}
+                        {msg.unverified && !msg.contradictsSource && (
+                          <span title={msg.verificationReason ?? undefined}>
+                            <Badge tone="warning">⚠ unverified</Badge>
+                          </span>
+                        )}
                         {msg.abstained && (
                           <Badge tone="warning">Insufficient evidence</Badge>
-                        )}
-                        {msg.unverified && (
-                          <Badge tone="danger">⚠ unverified</Badge>
                         )}
                         {msg.sourceDeleted && (
                           <Badge tone="neutral">Source deleted</Badge>

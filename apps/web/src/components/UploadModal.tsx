@@ -1,21 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import type { DocumentSummaryItem } from '@repo/shared';
+import type { DocumentSummaryItem, UploadModalProps } from '@repo/shared';
 import { ApiClientError, api } from '@/lib/api';
 import { DocumentFileIcon } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 
-const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
+export type { UploadModalProps };
 
-export interface UploadModalProps {
-  open: boolean;
-  existingDocuments: DocumentSummaryItem[];
-  targetDocument?: DocumentSummaryItem | null;
-  onClose: () => void;
-  onUploaded: (document: DocumentSummaryItem) => void;
-}
+const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
 
 /** PDF upload modal with 20 MB / PDF validation and filename-clash versioning prompt. */
 export function UploadModal({

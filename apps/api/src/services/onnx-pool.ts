@@ -1,31 +1,23 @@
 import { Worker } from 'node:worker_threads';
-import type { NliScores } from '@repo/shared';
+import type {
+  NliScores,
+  OnnxQueuedTask,
+  OnnxTaskPayload,
+} from '@repo/shared';
 import { env } from '../config/env.ts';
 import { logger } from '../config/logger.ts';
 
 export type { NliScores };
 
-type TaskPayload =
-  | { task: 'embed'; texts: string[] }
-  | { task: 'rerank'; query: string; passages: string[] }
-  | { task: 'nli'; pairs: Array<{ premise: string; hypothesis: string }> };
-
-interface QueuedTask {
-  id: number;
-  payload: TaskPayload;
-  resolve: (value: unknown) => void;
-  reject: (err: Error) => void;
-}
-
 interface WorkerSlot {
   worker: Worker;
   busy: boolean;
-  currentTask: QueuedTask | null;
+  currentTask: OnnxQueuedTask | null;
 }
 
 let nextTaskId = 1;
 const slots: WorkerSlot[] = [];
-const queue: QueuedTask[] = [];
+const queue: OnnxQueuedTask[] = [];
 let shuttingDown = false;
 
 function resolveWorkerUrl(): { url: URL; execArgv?: string[] } {
@@ -118,7 +110,7 @@ function dispatchNext(): void {
   freeSlot.worker.postMessage({ id: nextTask.id, ...nextTask.payload });
 }
 
-function enqueueTask<T>(payload: TaskPayload): Promise<T> {
+function enqueueTask<T>(payload: OnnxTaskPayload): Promise<T> {
   if (shuttingDown) {
     return Promise.reject(new Error('ONNX worker pool is shutting down'));
   }

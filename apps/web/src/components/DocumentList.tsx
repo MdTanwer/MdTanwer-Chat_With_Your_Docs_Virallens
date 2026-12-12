@@ -1,24 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import type { DocumentStatus, DocumentSummaryItem } from '@repo/shared';
+import type {
+  CachedDocumentVersions,
+  DocumentListProps,
+  DocumentStatus,
+  DocumentSummaryItem,
+} from '@repo/shared';
+import { api } from '@/lib/api';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 
-export interface DocumentListProps {
-  documents: DocumentSummaryItem[];
-  selectedDocIds: string[];
-  docsUsed: number;
-  docsLimit: number;
-  loading: boolean;
-  onToggleSelect: (docId: string) => void;
-  onOpenUpload: () => void;
-  onUploadVersion: (doc: DocumentSummaryItem) => void;
-  onRetry: (docId: string) => Promise<void>;
-  onDelete: (docId: string) => Promise<void>;
-  onSelectStarterQuestion: (question: string, docId: string) => void;
-}
+export type { DocumentListProps };
 
 const STATUS_BADGE: Record<
   DocumentStatus,
@@ -31,7 +25,7 @@ const STATUS_BADGE: Record<
   failed: { label: 'Failed', tone: 'danger' },
 };
 
-/** Document list sidebar with status, summary, topics, version upload & delete confirmation. */
+/** Document list sidebar with status, summary, topics, version history, version upload & delete confirmation. */
 export function DocumentList({
   documents,
   selectedDocIds,
@@ -39,6 +33,7 @@ export function DocumentList({
   docsLimit,
   loading,
   onToggleSelect,
+  onSetSelectedDocIds,
   onOpenUpload,
   onUploadVersion,
   onRetry,
@@ -46,12 +41,50 @@ export function DocumentList({
   onSelectStarterQuestion,
 }: DocumentListProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [versionsByDocId, setVersionsByDocId] = useState<
+    Record<string, CachedDocumentVersions>
+  >({});
+  const [loadingVersionsId, setLoadingVersionsId] = useState<string | null>(
+    null
+  );
   const [confirmDeleteDoc, setConfirmDeleteDoc] =
     useState<DocumentSummaryItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
   const atDocQuota = docsUsed >= docsLimit;
+  const readyDocIds = documents
+    .filter((d) => d.status === 'ready')
+    .map((d) => d.id);
+
+  async function handleToggleExpand(doc: DocumentSummaryItem) {
+    if (expandedId === doc.id) {
+      setExpandedId(null);
+      return;
+    }
+
+    setExpandedId(doc.id);
+    const cached = versionsByDocId[doc.id];
+    if (cached && cached.latestVersionNumber === doc.versionNumber) {
+      return;
+    }
+
+    setLoadingVersionsId(doc.id);
+    try {
+      const detail = await api.documents.get(doc.id);
+      setVersionsByDocId((prev) => ({
+        ...prev,
+        [doc.id]: {
+          latestVersionNumber: doc.versionNumber,
+          versions: detail.versions,
+        },
+      }));
+    } catch {
+      // Version history is non-critical; summary/actions remain usable
+    } finally {
+      setLoadingVersionsId((curr) => (curr === doc.id ? null : curr));
+    }
+  }
 
   async function handleConfirmDelete() {
     if (!confirmDeleteDoc) return;
@@ -59,6 +92,8 @@ export function DocumentList({
     try {
       await onDelete(confirmDeleteDoc.id);
       setConfirmDeleteDoc(null);
+    } catch {
+      // Error surfaced by parent workspace banner
     } finally {
       setDeleting(false);
     }
@@ -68,6 +103,8 @@ export function DocumentList({
     setRetryingId(docId);
     try {
       await onRetry(docId);
+    } catch {
+      // Error surfaced by parent workspace banner
     } finally {
       setRetryingId(null);
     }
@@ -94,6 +131,34 @@ export function DocumentList({
           </Button>
         </div>
 
+        {readyDocIds.length > 1 && onSetSelectedDocIds && (
+          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] text-slate-500">
+            <span>
+              {selectedDocIds.length > 0
+                ? `${selectedDocIds.length} selected`
+                : 'All ready docs in scope'}
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => onSetSelectedDocIds(readyDocIds)}
+                className="font-medium text-[#5046E5] hover:underline"
+              >
+                Select all
+              </button>
+              {selectedDocIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onSetSelectedDocIds([])}
+                  className="font-medium text-slate-600 hover:underline"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
           {loading ? (
             <p className="px-2 py-4 text-xs text-slate-500">Loading documents…</p>
@@ -111,6 +176,7 @@ export function DocumentList({
               const badge = STATUS_BADGE[doc.status];
               const isSelected = selectedDocIds.includes(doc.id);
               const isExpanded = expandedId === doc.id;
+              const versions = versionsByDocId[doc.id]?.versions ?? [];
 
               return (
                 <div
@@ -134,9 +200,7 @@ export function DocumentList({
                       <div className="flex items-center justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() =>
-                            setExpandedId(isExpanded ? null : doc.id)
-                          }
+                          onClick={() => void handleToggleExpand(doc)}
                           className="truncate text-left text-xs font-semibold text-slate-900 hover:text-[#5046E5]"
                           title={doc.title}
                         >
@@ -147,7 +211,9 @@ export function DocumentList({
 
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
                         <span>v{doc.versionNumber}</span>
-                        {doc.pageCount !== null && <span>{doc.pageCount} pages</span>}
+                        {doc.pageCount !== null && (
+                          <span>{doc.pageCount} pages</span>
+                        )}
                       </div>
 
                       {doc.status === 'failed' && doc.errorMessage && (
@@ -169,6 +235,13 @@ export function DocumentList({
                         )}
                         <button
                           type="button"
+                          onClick={() => void handleToggleExpand(doc)}
+                          className="text-[11px] font-medium text-slate-600 hover:text-slate-900"
+                        >
+                          {isExpanded ? 'Hide details' : 'Details'}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => onUploadVersion(doc)}
                           className="text-[11px] font-medium text-slate-600 hover:text-slate-900"
                         >
@@ -185,14 +258,14 @@ export function DocumentList({
                     </div>
                   </div>
 
-                  {isExpanded && doc.status === 'ready' && (
+                  {isExpanded && (
                     <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-2.5">
-                      {doc.summary && (
+                      {doc.status === 'ready' && doc.summary && (
                         <p className="text-xs leading-5 text-slate-600">
                           {doc.summary}
                         </p>
                       )}
-                      {doc.topics.length > 0 && (
+                      {doc.status === 'ready' && doc.topics.length > 0 && (
                         <div className="flex flex-wrap gap-1">
                           {doc.topics.map((topic) => (
                             <Badge key={topic} tone="neutral">
@@ -201,23 +274,63 @@ export function DocumentList({
                           ))}
                         </div>
                       )}
-                      {doc.suggestedQuestions.length > 0 && (
-                        <div className="space-y-1">
-                          <p className="text-[11px] font-semibold text-slate-500">
-                            Starter questions
+                      {doc.status === 'ready' &&
+                        doc.suggestedQuestions.length > 0 && (
+                          <div className="space-y-1">
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              Starter questions
+                            </p>
+                            {doc.suggestedQuestions.map((q) => (
+                              <button
+                                key={q}
+                                type="button"
+                                onClick={() => onSelectStarterQuestion(q, doc.id)}
+                                className="block w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left text-[11px] text-slate-700 transition hover:border-indigo-200 hover:bg-indigo-50/50"
+                              >
+                                {q}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold text-slate-500">
+                          Version history
+                        </p>
+                        {loadingVersionsId === doc.id ? (
+                          <p className="text-[11px] text-slate-400">
+                            Loading versions…
                           </p>
-                          {doc.suggestedQuestions.map((q) => (
-                            <button
-                              key={q}
-                              type="button"
-                              onClick={() => onSelectStarterQuestion(q, doc.id)}
-                              className="block w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left text-[11px] text-slate-700 transition hover:border-indigo-200 hover:bg-indigo-50/50"
-                            >
-                              {q}
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                        ) : versions.length === 0 ? (
+                          <p className="text-[11px] text-slate-400">
+                            v{doc.versionNumber} · {doc.originalFilename}
+                          </p>
+                        ) : (
+                          <ul className="space-y-1">
+                            {versions.map((ver) => {
+                              const verBadge = STATUS_BADGE[ver.status];
+                              return (
+                                <li
+                                  key={ver.id}
+                                  className="flex items-center justify-between gap-2 rounded-md bg-slate-50 px-2 py-1 text-[11px]"
+                                >
+                                  <span className="truncate text-slate-700">
+                                    v{ver.versionNumber} · {ver.originalFilename}
+                                  </span>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    {ver.isActive && (
+                                      <Badge tone="indigo">Active</Badge>
+                                    )}
+                                    <Badge tone={verBadge.tone}>
+                                      {verBadge.label}
+                                    </Badge>
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -233,8 +346,9 @@ export function DocumentList({
         onClose={deleting ? () => {} : () => setConfirmDeleteDoc(null)}
       >
         <p className="text-sm leading-6 text-slate-600">
-          This document will be removed immediately from your workspace and
-          permanently purged from storage.
+          This document will be removed immediately from your workspace, search,
+          and chat history, and permanently purged from active storage. Automated
+          disaster-recovery backups expire within 7 days.
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <Button

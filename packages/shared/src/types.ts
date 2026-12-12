@@ -85,6 +85,9 @@ export interface ChatMessage {
   abstained: boolean;
   sourceDeleted: boolean;
   unverified: boolean;
+  contradictsSource?: boolean;
+  verificationReason?: string | null;
+  isAutoSummary?: boolean;
   citations: CitationItem[];
   createdAt: string;
 }
@@ -126,11 +129,20 @@ export interface DocumentChunk {
   contentHash: string;
 }
 
+export type TokenCounter = (text: string) => number | Promise<number>;
+
+export interface RawSegment {
+  blockType: ChunkBlockType;
+  sectionPath: string | null;
+  content: string;
+  isCodeBlock?: boolean;
+}
+
 export interface ChunkDocumentOptions {
   proseTargetTokens?: number;
   proseOverlapTokens?: number;
   tableMaxTokens?: number;
-  countTokens?: (text: string) => number | Promise<number>;
+  countTokens?: TokenCounter;
 }
 
 export interface NliScores {
@@ -155,6 +167,8 @@ export interface RerankOptions {
 export interface LlmCallOptions {
   maxTokens?: number;
   temperature?: number;
+  timeoutMs?: number;
+  maxRetries?: number;
   signal?: AbortSignal;
 }
 
@@ -180,4 +194,230 @@ export interface IngestJobPayload {
 export interface PurgeJobPayload {
   userId: string;
   documentId: string;
+}
+
+// --- User & Quota Repository Types ---
+
+export interface UserRow {
+  id: string;
+  email: string;
+  created_at: Date;
+}
+
+export interface UserWithPasswordRow extends UserRow {
+  password_hash: string;
+}
+
+export interface UserQuotaCounts {
+  docsUsed: number;
+  messagesToday: number;
+}
+
+// --- Document Repository Types ---
+
+export interface DocumentSummaryRow {
+  id: string;
+  title: string;
+  active_version_id: string | null;
+  version_number: number;
+  original_filename: string;
+  file_size_bytes: string | number;
+  page_count: number | null;
+  status: DocumentStatus;
+  error_message: string | null;
+  summary: string | null;
+  topics: string[] | null;
+  suggested_questions: string[] | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface DocumentVersionRow {
+  id: string;
+  version_number: number;
+  original_filename: string;
+  file_size_bytes: string | number;
+  page_count: number | null;
+  status: DocumentStatus;
+  is_active: boolean;
+  error_message: string | null;
+  created_at: Date;
+}
+
+export interface CreateDocumentWithVersionParams {
+  userId: string;
+  documentId?: string;
+  versionId?: string;
+  title: string;
+  originalFilename: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  contentHash: string;
+  storageKey: string;
+  embeddingModel: string;
+  pageCount: number;
+}
+
+export interface CreateNewDocumentVersionParams {
+  userId: string;
+  documentId: string;
+  versionId?: string;
+  originalFilename: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  contentHash: string;
+  storageKey: string;
+  embeddingModel: string;
+  pageCount: number;
+}
+
+export interface CreatedDocumentVersionResult {
+  document: DocumentSummaryItem;
+  versionId: string;
+}
+
+export interface RetryableDocumentVersion {
+  versionId: string;
+  storageKey: string;
+  pageCount: number;
+  originalFilename: string;
+  title: string;
+}
+
+export interface ActivateVersionWithChunksParams {
+  userId: string;
+  documentId: string;
+  versionId: string;
+  chunks: DocumentChunk[];
+  embeddings: number[][];
+  injectionFlaggedByChunk: boolean[];
+  summary: string | null;
+  topics: string[];
+  suggestedQuestions: string[];
+}
+
+export interface ActivateVersionResult {
+  activated: boolean;
+  reason?: string;
+}
+
+export interface StaleSoftDeletedDocument {
+  documentId: string;
+  userId: string;
+}
+
+// --- ONNX Worker & Pool Types ---
+
+export type OnnxTaskPayload =
+  | { task: 'embed'; texts: string[] }
+  | { task: 'rerank'; query: string; passages: string[] }
+  | { task: 'nli'; pairs: Array<{ premise: string; hypothesis: string }> };
+
+export interface OnnxQueuedTask {
+  id: number;
+  payload: OnnxTaskPayload;
+  resolve: (value: unknown) => void;
+  reject: (err: Error) => void;
+}
+
+export interface OnnxWorkerConfig {
+  embeddingModel: string;
+  rerankerModel: string;
+  nliModel: string;
+  intraOpThreads: number;
+  cacheDir?: string;
+}
+
+export type OnnxWorkerRequest =
+  | { id: number; task: 'embed'; texts: string[] }
+  | { id: number; task: 'rerank'; query: string; passages: string[] }
+  | {
+      id: number;
+      task: 'nli';
+      pairs: Array<{ premise: string; hypothesis: string }>;
+    };
+
+// --- Chat Streaming & Frontend Feature Component Types ---
+
+export interface ChatStreamEventPayload {
+  type?: string;
+  delta?: string;
+  content?: string;
+  citations?: CitationItem[];
+  abstained?: boolean;
+  unverified?: boolean;
+  contradictsSource?: boolean;
+  verificationReason?: string;
+  isAutoSummary?: boolean;
+  message?: string;
+  error?: string;
+}
+
+export interface SendMessageOptions {
+  conversationId: string;
+  question: string;
+  documentIds?: string[];
+  onDone?: () => void;
+}
+
+export interface AuthFormProps {
+  mode: 'login' | 'signup';
+}
+
+export type AuthFieldErrors = Partial<Record<'email' | 'password', string>>;
+
+export interface ChatPaneProps {
+  conversations: ConversationSummary[];
+  activeConversationId: string | null;
+  messages: ChatMessage[];
+  readyDocuments: DocumentSummaryItem[];
+  selectedDocIds: string[];
+  streaming: boolean;
+  streamError: string | null;
+  messagesToday: number;
+  messagesDailyLimit: number;
+  onSelectConversation: (id: string) => void;
+  onNewConversation: () => Promise<void>;
+  onDeleteConversation: (id: string) => Promise<void>;
+  onSendQuestion: (question: string) => Promise<void>;
+  onStopStreaming: () => void;
+  onInspectCitation: (citation: CitationItem) => void;
+}
+
+export interface DocumentListProps {
+  documents: DocumentSummaryItem[];
+  selectedDocIds: string[];
+  docsUsed: number;
+  docsLimit: number;
+  loading: boolean;
+  onToggleSelect: (docId: string) => void;
+  onSetSelectedDocIds?: (ids: string[]) => void;
+  onOpenUpload: () => void;
+  onUploadVersion: (doc: DocumentSummaryItem) => void;
+  onRetry: (docId: string) => Promise<void>;
+  onDelete: (docId: string) => Promise<void>;
+  onSelectStarterQuestion: (question: string, docId: string) => void;
+}
+
+export interface CachedDocumentVersions {
+  latestVersionNumber: number;
+  versions: DocumentVersionItem[];
+}
+
+export interface SafeMarkdownProps {
+  content: string;
+  onSelectCitation?: (citationIndex: number) => void;
+}
+
+export interface SourceInspectorProps {
+  citation: CitationItem | null;
+  onClose: () => void;
+}
+
+export interface UploadModalProps {
+  open: boolean;
+  existingDocuments: DocumentSummaryItem[];
+  targetDocument?: DocumentSummaryItem | null;
+  onClose: () => void;
+  onUploaded: (document: DocumentSummaryItem) => void;
 }

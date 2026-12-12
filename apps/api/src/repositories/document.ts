@@ -1,44 +1,24 @@
 import crypto from 'node:crypto';
 import { Pool } from 'pg';
 import type {
+  ActivateVersionResult,
+  ActivateVersionWithChunksParams,
+  CreatedDocumentVersionResult,
+  CreateDocumentWithVersionParams,
+  CreateNewDocumentVersionParams,
   DocumentChunk,
   DocumentDetailResponse,
   DocumentStatus,
   DocumentSummaryItem,
+  DocumentSummaryRow,
   DocumentVersionItem,
+  DocumentVersionRow,
+  RetryableDocumentVersion,
+  StaleSoftDeletedDocument,
 } from '@repo/shared';
 import { env } from '../config/env.ts';
 import { withTenantDb } from '../db/tenant.ts';
 import { AppError } from '../errors/AppError.ts';
-
-interface DocumentSummaryRow {
-  id: string;
-  title: string;
-  active_version_id: string | null;
-  version_number: number;
-  original_filename: string;
-  file_size_bytes: string | number;
-  page_count: number | null;
-  status: DocumentStatus;
-  error_message: string | null;
-  summary: string | null;
-  topics: string[] | null;
-  suggested_questions: string[] | null;
-  created_at: Date;
-  updated_at: Date;
-}
-
-interface DocumentVersionRow {
-  id: string;
-  version_number: number;
-  original_filename: string;
-  file_size_bytes: string | number;
-  page_count: number | null;
-  status: DocumentStatus;
-  is_active: boolean;
-  error_message: string | null;
-  created_at: Date;
-}
 
 function toDocumentSummary(row: DocumentSummaryRow): DocumentSummaryItem {
   return {
@@ -163,19 +143,9 @@ export async function getDocumentWithVersions(
   });
 }
 
-export async function createDocumentWithVersion(params: {
-  userId: string;
-  documentId?: string;
-  versionId?: string;
-  title: string;
-  originalFilename: string;
-  mimeType: string;
-  fileSizeBytes: number;
-  contentHash: string;
-  storageKey: string;
-  embeddingModel: string;
-  pageCount: number;
-}): Promise<{ document: DocumentSummaryItem; versionId: string }> {
+export async function createDocumentWithVersion(
+  params: CreateDocumentWithVersionParams
+): Promise<CreatedDocumentVersionResult> {
   const documentId = params.documentId ?? crypto.randomUUID();
   const versionId = params.versionId ?? crypto.randomUUID();
 
@@ -257,37 +227,12 @@ export async function createDocumentWithVersion(params: {
   });
 }
 
-export async function createNewDocumentVersion(params: {
-  userId: string;
-  documentId: string;
-  versionId?: string;
-  originalFilename: string;
-  mimeType: string;
-  fileSizeBytes: number;
-  contentHash: string;
-  storageKey: string;
-  embeddingModel: string;
-  pageCount: number;
-}): Promise<{ document: DocumentSummaryItem; versionId: string }> {
+export async function createNewDocumentVersion(
+  params: CreateNewDocumentVersionParams
+): Promise<CreatedDocumentVersionResult> {
   const versionId = params.versionId ?? crypto.randomUUID();
 
   return withTenantDb(params.userId, async (client) => {
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-      params.userId,
-    ]);
-    const countRes = await client.query<{ cnt: number }>(
-      `SELECT COUNT(*)::int AS cnt
-       FROM documents
-       WHERE user_id = $1 AND deleted_at IS NULL`,
-      [params.userId]
-    );
-    if ((countRes.rows[0]?.cnt ?? 0) >= env.MAX_DOCS_PER_USER) {
-      throw AppError.tooManyRequests(
-        `Document limit reached (${env.MAX_DOCS_PER_USER} documents max). Delete an existing document to upload more.`,
-        'DOC_QUOTA_EXCEEDED'
-      );
-    }
-
     const docRes = await client.query<{
       id: string;
       title: string;
@@ -374,13 +319,7 @@ export async function createNewDocumentVersion(params: {
 export async function resetFailedVersionForRetry(
   userId: string,
   documentId: string
-): Promise<{
-  versionId: string;
-  storageKey: string;
-  pageCount: number;
-  originalFilename: string;
-  title: string;
-} | null> {
+): Promise<RetryableDocumentVersion | null> {
   return withTenantDb(userId, async (client) => {
     const res = await client.query<{
       id: string;
@@ -457,38 +396,14 @@ export async function isDocumentDeleted(
  * 3. Upserts chunks idempotently (`ON CONFLICT (version_id, chunk_index)`).
  * 4. Marks prior active versions `superseded`, sets new version `ready` + `is_active = TRUE`.
  */
-export async function activateVersionWithChunks(params: {
-  userId: string;
-  documentId: string;
-  versionId: string;
-  chunks: DocumentChunk[];
-  embeddings: number[][];
-  injectionFlaggedByChunk: boolean[];
-  summary: string | null;
-  topics: string[];
-  suggestedQuestions: string[];
-}): Promise<{ activated: boolean; reason?: string }> {
+export async function activateVersionWithChunks(
+  params: ActivateVersionWithChunksParams
+): Promise<ActivateVersionResult> {
   if (params.chunks.length !== params.embeddings.length) {
     throw new Error('Chunk and embedding counts do not match');
   }
 
   return withTenantDb(params.userId, async (client) => {
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-      params.userId,
-    ]);
-    const countRes = await client.query<{ cnt: number }>(
-      `SELECT COUNT(*)::int AS cnt
-       FROM documents
-       WHERE user_id = $1 AND deleted_at IS NULL`,
-      [params.userId]
-    );
-    if ((countRes.rows[0]?.cnt ?? 0) >= env.MAX_DOCS_PER_USER) {
-      throw AppError.tooManyRequests(
-        `Document limit reached (${env.MAX_DOCS_PER_USER} documents max). Delete an existing document to upload more.`,
-        'DOC_QUOTA_EXCEEDED'
-      );
-    }
-
     const docRes = await client.query<{ deleted_at: Date | null }>(
       `SELECT deleted_at
        FROM documents
@@ -723,7 +638,7 @@ export async function purgeSoftDeletedDocument(
  */
 export async function findStaleSoftDeletedDocuments(
   limit = 50
-): Promise<Array<{ documentId: string; userId: string }>> {
+): Promise<StaleSoftDeletedDocument[]> {
   if (!env.MIGRATION_DATABASE_URL) {
     return [];
   }

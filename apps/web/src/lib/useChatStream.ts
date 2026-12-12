@@ -1,25 +1,14 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
-import type { ChatMessage, CitationItem } from '@repo/shared';
+import type {
+  ChatMessage,
+  ChatStreamEventPayload,
+  CitationItem,
+  SendMessageOptions,
+} from '@repo/shared';
 
-interface StreamEventPayload {
-  type?: string;
-  delta?: string;
-  content?: string;
-  citations?: CitationItem[];
-  abstained?: boolean;
-  unverified?: boolean;
-  message?: string;
-  error?: string;
-}
-
-export interface SendMessageOptions {
-  conversationId: string;
-  question: string;
-  documentIds?: string[];
-  onDone?: () => void;
-}
+export type { SendMessageOptions };
 
 /**
  * 3-Phase SSE streaming chat hook for POST /api/conversations/:id/chat.
@@ -145,9 +134,9 @@ export function useChatStream() {
           const rawData = dataLines.join('\n');
           if (rawData === '[DONE]') return;
 
-          let parsed: StreamEventPayload;
+          let parsed: ChatStreamEventPayload;
           try {
-            parsed = JSON.parse(rawData) as StreamEventPayload;
+            parsed = JSON.parse(rawData) as ChatStreamEventPayload;
           } catch {
             updateAssistant((msg) => ({
               ...msg,
@@ -197,6 +186,18 @@ export function useChatStream() {
               typeof parsed.unverified === 'boolean'
                 ? parsed.unverified
                 : msg.unverified,
+            contradictsSource:
+              typeof parsed.contradictsSource === 'boolean'
+                ? parsed.contradictsSource
+                : msg.contradictsSource,
+            verificationReason:
+              typeof parsed.verificationReason === 'string'
+                ? parsed.verificationReason
+                : msg.verificationReason,
+            isAutoSummary:
+              typeof parsed.isAutoSummary === 'boolean'
+                ? parsed.isAutoSummary
+                : msg.isAutoSummary,
           }));
         };
 

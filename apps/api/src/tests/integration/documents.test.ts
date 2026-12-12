@@ -23,7 +23,10 @@ import { env } from '../../config/env.ts';
 import { runMigrations } from '../../db/migrate.ts';
 import { closePools } from '../../db/pool.ts';
 import { withTenantDb } from '../../db/tenant.ts';
-import { markVersionFailed } from '../../repositories/document.ts';
+import {
+  activateVersionWithChunks,
+  markVersionFailed,
+} from '../../repositories/document.ts';
 import { deleteDocumentStorageDir, readPdfFromStorage } from '../../utils/storage.ts';
 
 const app = createApp();
@@ -422,12 +425,16 @@ describe('/api/documents integration', () => {
   });
 
   it('enforces MAX_DOCS_PER_USER quota (429 DOC_QUOTA_EXCEEDED)', async () => {
+    let seededDocId = '';
     await withTenantDb(userQuotaId, async (client) => {
       for (let i = 0; i < env.MAX_DOCS_PER_USER; i += 1) {
-        await client.query(
-          `INSERT INTO documents (user_id, title) VALUES ($1, $2)`,
+        const res = await client.query<{ id: string }>(
+          `INSERT INTO documents (user_id, title) VALUES ($1, $2) RETURNING id`,
           [userQuotaId, `Seed Doc ${i + 1}`]
         );
+        if (i === 0 && res.rows[0]) {
+          seededDocId = res.rows[0].id;
+        }
       }
     });
 
@@ -443,5 +450,49 @@ describe('/api/documents integration', () => {
 
     expect(quotaRes.status).toBe(429);
     expect(quotaRes.body.code).toBe('DOC_QUOTA_EXCEEDED');
+
+    // Users already at MAX_DOCS_PER_USER must still be able to upload a new version
+    // to an existing document and activate it without hitting DOC_QUOTA_EXCEEDED.
+    const versionRes = await request(app)
+      .post(`/api/documents/${seededDocId}/versions`)
+      .set('Origin', ALLOWED_ORIGIN)
+      .set('Cookie', cookiesQuota)
+      .attach('file', pdfBuf, {
+        filename: 'seed-doc-v1.pdf',
+        contentType: 'application/pdf',
+      });
+
+    uploadedDocIds.push({ userId: userQuotaId, documentId: seededDocId });
+    expect(versionRes.status).toBe(201);
+
+    const enqueueCalls = mockEnqueueIngestionJob.mock.calls;
+    const latestPayload = enqueueCalls[enqueueCalls.length - 1]?.[0] as
+      | { versionId: string }
+      | undefined;
+    expect(latestPayload?.versionId).toBeDefined();
+
+    const cutover = await activateVersionWithChunks({
+      userId: userQuotaId,
+      documentId: seededDocId,
+      versionId: latestPayload!.versionId,
+      chunks: [
+        {
+          chunkIndex: 0,
+          contentHash: 'quota-regression-hash',
+          pageNumber: 1,
+          sectionPath: 'Intro',
+          blockType: 'text',
+          rawContent: 'Quota regression test chunk.',
+          contextualContent: '[Document: Seed Doc 1 | Section: Intro | Page: 1]\nQuota regression test chunk.',
+          tokenCount: 6,
+        },
+      ],
+      embeddings: [new Array(env.EMBEDDING_DIMENSIONS).fill(0.01)],
+      injectionFlaggedByChunk: [false],
+      summary: 'Quota test summary',
+      topics: ['quota'],
+      suggestedQuestions: ['Does activation succeed at quota?'],
+    });
+    expect(cutover).toEqual({ activated: true });
   });
 });

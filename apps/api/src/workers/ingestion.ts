@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ParsedPage } from '@repo/shared';
+import { env } from '../config/env.ts';
 import { logger } from '../config/logger.ts';
 import {
   activateVersionWithChunks,
@@ -46,10 +47,15 @@ async function generateDiscoveryMetadata(
         },
         {
           role: 'user',
-          content: `Document title: ${title}\n\nExcerpt:\n${sampleText.slice(0, 6000)}`,
+          content: `Document title: ${title}\n\nExcerpt:\n${sampleText.slice(0, env.DISCOVERY_MAX_EXCERPT_CHARS)}`,
         },
       ],
-      { maxTokens: 400, temperature: 0.1 }
+      {
+        maxTokens: env.DISCOVERY_MAX_TOKENS,
+        temperature: env.DISCOVERY_TEMPERATURE,
+        timeoutMs: env.DISCOVERY_TIMEOUT_MS,
+        maxRetries: env.DISCOVERY_MAX_RETRIES,
+      }
     );
 
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
@@ -163,7 +169,7 @@ export async function processIngestionJob(
   } catch (err) {
     const safeMsg =
       err instanceof Error ? err.message : 'PDF ingestion failed';
-    logger.error({ documentId, versionId, err: safeMsg }, 'Ingestion job failed');
+    logger.error({ documentId, versionId, err, reason: safeMsg }, 'Ingestion job failed');
     await markVersionFailed(userId, versionId, safeMsg).catch(() => undefined);
     throw err;
   }

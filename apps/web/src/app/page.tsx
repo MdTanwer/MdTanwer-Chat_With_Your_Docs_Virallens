@@ -8,7 +8,7 @@ import type {
   ConversationSummary,
   DocumentSummaryItem,
 } from '@repo/shared';
-import { api } from '@/lib/api';
+import { ApiClientError, api } from '@/lib/api';
 import { useChatStream } from '@/lib/useChatStream';
 import { ChatPane } from '@/components/ChatPane';
 import { DocumentList } from '@/components/DocumentList';
@@ -22,6 +22,7 @@ export default function WorkspacePage() {
   const [session, setSession] = useState<AuthMeResponse | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   const [documents, setDocuments] = useState<DocumentSummaryItem[]>([]);
   const [docsLoading, setDocsLoading] = useState(true);
@@ -155,56 +156,95 @@ export default function WorkspacePage() {
     );
   }
 
+  function reportError(err: unknown, fallback: string): void {
+    if (err instanceof ApiClientError) {
+      setWorkspaceError(err.message);
+    } else if (err instanceof Error) {
+      setWorkspaceError(err.message);
+    } else {
+      setWorkspaceError(fallback);
+    }
+  }
+
   async function handleRetry(docId: string) {
-    await api.documents.retry(docId);
-    await refreshDocuments();
+    setWorkspaceError(null);
+    try {
+      await api.documents.retry(docId);
+      await refreshDocuments();
+    } catch (err) {
+      reportError(err, 'Failed to retry document processing.');
+      throw err;
+    }
   }
 
   async function handleDeleteDoc(docId: string) {
-    await api.documents.remove(docId);
-    setSelectedDocIds((prev) => prev.filter((id) => id !== docId));
-    await Promise.all([refreshDocuments(), refreshQuotas()]);
-    if (activeConversationId) {
-      await loadConversationMessages(activeConversationId);
+    setWorkspaceError(null);
+    try {
+      await api.documents.remove(docId);
+      setSelectedDocIds((prev) => prev.filter((id) => id !== docId));
+      await Promise.all([refreshDocuments(), refreshQuotas()]);
+      if (activeConversationId) {
+        await loadConversationMessages(activeConversationId);
+      }
+    } catch (err) {
+      reportError(err, 'Failed to delete document.');
+      throw err;
     }
   }
 
   async function handleSelectConversation(convId: string) {
+    setWorkspaceError(null);
     setActiveConversationId(convId);
     await loadConversationMessages(convId);
   }
 
   async function handleNewConversation() {
-    const { conversation } = await api.conversations.create();
-    setConversations((prev) => [conversation, ...prev]);
-    setActiveConversationId(conversation.id);
-    setMessages([]);
+    setWorkspaceError(null);
+    try {
+      const { conversation } = await api.conversations.create();
+      setConversations((prev) => [conversation, ...prev]);
+      setActiveConversationId(conversation.id);
+      setMessages([]);
+    } catch (err) {
+      reportError(err, 'Failed to create conversation.');
+    }
   }
 
   async function handleDeleteConversation(convId: string) {
-    await api.conversations.remove(convId);
-    setConversations((prev) => {
-      const remaining = prev.filter((c) => c.id !== convId);
-      const next = remaining[0] ?? null;
-      setActiveConversationId(next?.id ?? null);
-      if (next) {
-        void loadConversationMessages(next.id);
-      } else {
-        setMessages([]);
-      }
-      return remaining;
-    });
+    setWorkspaceError(null);
+    try {
+      await api.conversations.remove(convId);
+      setConversations((prev) => {
+        const remaining = prev.filter((c) => c.id !== convId);
+        const next = remaining[0] ?? null;
+        setActiveConversationId(next?.id ?? null);
+        if (next) {
+          void loadConversationMessages(next.id);
+        } else {
+          setMessages([]);
+        }
+        return remaining;
+      });
+    } catch (err) {
+      reportError(err, 'Failed to delete conversation.');
+    }
   }
 
   async function handleSendQuestion(question: string, overrideDocIds?: string[]) {
+    setWorkspaceError(null);
     let convId = activeConversationId;
     if (!convId) {
-      const { conversation } = await api.conversations.create(
-        question.slice(0, 60)
-      );
-      setConversations((prev) => [conversation, ...prev]);
-      setActiveConversationId(conversation.id);
-      convId = conversation.id;
+      try {
+        const { conversation } = await api.conversations.create(
+          question.slice(0, 60)
+        );
+        setConversations((prev) => [conversation, ...prev]);
+        setActiveConversationId(conversation.id);
+        convId = conversation.id;
+      } catch (err) {
+        reportError(err, 'Failed to start conversation.');
+        return;
+      }
     }
 
     await sendMessage({
@@ -253,6 +293,22 @@ export default function WorkspacePage() {
         </div>
       </header>
 
+      {workspaceError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between border-b border-rose-200 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700 sm:px-6"
+        >
+          <span>{workspaceError}</span>
+          <button
+            type="button"
+            onClick={() => setWorkspaceError(null)}
+            className="ml-4 font-semibold text-rose-800 hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <DocumentList
           documents={documents}
@@ -261,6 +317,7 @@ export default function WorkspacePage() {
           docsLimit={session.quotas.docsLimit}
           loading={docsLoading}
           onToggleSelect={handleToggleSelect}
+          onSetSelectedDocIds={setSelectedDocIds}
           onOpenUpload={() => {
             setVersionTargetDoc(null);
             setUploadOpen(true);

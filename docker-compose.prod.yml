@@ -26,13 +26,39 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4000
+      DOCLING_URL: http://docling:5001
     depends_on:
       postgres:
+        condition: service_healthy
+      docling:
         condition: service_healthy
     volumes:
       - uploads:/data/uploads
     networks:
       - app_net
+      - docling_net
+
+  docling:
+    image: quay.io/docling-project/docling-serve-cpu:latest
+    container_name: chatdocs-docling
+    restart: unless-stopped
+    environment:
+      DOCLING_SERVE_ENG_LOC_NUM_WORKERS: "1"
+    volumes:
+      - docling_cache:/opt/app-root/src/.cache
+    mem_limit: 4g
+    cpus: "2.0"
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 20s
+    networks:
+      - docling_net
 
   web:
     image: ${DOCKERHUB_USERNAME:?DOCKERHUB_USERNAME is required}/chatdocs-web:${IMAGE_TAG:-latest}
@@ -68,7 +94,11 @@ volumes:
   uploads:
   caddy_data:
   caddy_config:
+  docling_cache:
 
 networks:
   app_net:
     driver: bridge
+  docling_net:
+    driver: bridge
+    internal: true
