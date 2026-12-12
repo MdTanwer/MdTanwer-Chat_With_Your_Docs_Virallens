@@ -95,3 +95,55 @@ export interface ConversationSummary {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface AuthSessionResult {
+  user: AuthUser;
+  rawToken: string;
+  expiresAt: Date;
+}
+
+export interface SanitizationResult {
+  sanitizedText: string;
+  injectionFlagged: boolean;
+  matchedPatterns: string[];
+}
+
+export type ChunkBlockType = 'text' | 'table' | 'list' | 'heading';
+
+export interface ParsedPage {
+  pageNumber: number;
+  markdown: string;
+}
+
+export interface DocumentChunk {
+  chunkIndex: number;
+  pageNumber: number;
+  sectionPath: string | null;
+  blockType: ChunkBlockType;
+  rawContent: string;
+  contextualContent: string;
+  tokenCount: number;
+  contentHash: string;
+}
+
+export interface ChunkDocumentOptions {
+  proseTargetTokens?: number;
+  proseOverlapTokens?: number;
+  tableMaxTokens?: number;
+  countTokens?: (text: string) => number | Promise<number>;
+}
+
+export interface NliScores {
+  entailment: number;
+  contradiction: number;
+  neutral: number;
+}
+
+export interface RerankableChunk {
+  content: string;
+  cosineSimilarity?: number;
+}
+
+export type RerankedChunk<T extends RerankableChunk> = T & {
+  rerankScore: number;
+};

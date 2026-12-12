@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import type { AuthUser } from '@repo/shared';
+import type { AuthSessionResult, AuthUser, UserQuotas } from '@repo/shared';
 import { env } from '../config/env.ts';
 import { appPool } from '../db/pool.ts';
 import { AppError } from '../errors/AppError.ts';
@@ -25,18 +25,7 @@ import {
   verifyPassword,
 } from '../utils/password.ts';
 
-export interface AuthSessionResult {
-  user: AuthUser;
-  rawToken: string;
-  expiresAt: Date;
-}
-
-export interface UserQuotas {
-  docsUsed: number;
-  docsLimit: number;
-  messagesToday: number;
-  messagesDailyLimit: number;
-}
+export type { AuthSessionResult, UserQuotas };
 
 const EMAIL_UNIQUE_CONSTRAINT = 'users_email_key';
 

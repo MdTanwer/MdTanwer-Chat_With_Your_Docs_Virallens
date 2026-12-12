@@ -12,6 +12,8 @@ const {
   mockEnv: {
     EMBEDDING_MODEL: 'Xenova/bge-base-en-v1.5',
     EMBEDDING_DIMENSIONS: 768,
+    RERANK_MAX_CANDIDATES: 25,
+    RERANKER_MAX_TOKENS: 512,
     RERANK_ABSTENTION_THRESHOLD: 0.35,
     COSINE_ABSTENTION_THRESHOLD: 0.45,
     LLM_BASE_URL: 'http://127.0.0.1:11434/v1',
@@ -37,6 +39,10 @@ vi.mock('../../services/onnx-pool.ts', () => ({
   runEmbed: mockRunEmbed,
   runRerank: mockRunRerank,
   runNli: vi.fn(),
+}));
+vi.mock('../../services/tokenizer.ts', () => ({
+  fitPassageToRerankerLimit: vi.fn(async (_q: string, p: string) => p),
+  countBgeTokens: vi.fn(async (t: string) => t.split(/\s+/).length),
 }));
 vi.mock('openai', () => ({
   default: class MockOpenAI {
@@ -126,13 +132,48 @@ describe('AI services unit tests', () => {
       expect(ranked[0]?.rerankScore).toBe(0.9);
     });
 
-    it('shouldAbstain applies reranker and cosine fallback thresholds', () => {
+    it('enforces candidate limit and rejects mismatched or non-finite reranker scores', async () => {
+      mockRunRerank.mockResolvedValueOnce([0.8, 0.4]);
+      const limited = await rerankChunks(
+        'query',
+        [
+          { id: '1', content: 'one' },
+          { id: '2', content: 'two' },
+          { id: '3', content: 'three' },
+        ],
+        { maxCandidates: 2 }
+      );
+      expect(limited).toHaveLength(2);
+      expect(mockRunRerank).toHaveBeenCalledWith('query', ['one', 'two']);
+
+      mockRunRerank.mockResolvedValueOnce([0.8]);
+      await expect(
+        rerankChunks('query', [
+          { id: '1', content: 'one' },
+          { id: '2', content: 'two' },
+        ])
+      ).rejects.toThrow('Reranker score count mismatch: expected 2, got 1');
+
+      mockRunRerank.mockResolvedValueOnce([0.8, Number.NaN]);
+      await expect(
+        rerankChunks('query', [
+          { id: '1', content: 'one' },
+          { id: '2', content: 'two' },
+        ])
+      ).rejects.toThrow('Invalid reranker score at index 1');
+    });
+
+    it('shouldAbstain is order-independent and applies reranker + cosine fallback thresholds', () => {
       expect(shouldAbstain([])).toBe(true);
       expect(
         shouldAbstain([{ rerankScore: 0.2, cosineSimilarity: 0.3 }])
       ).toBe(true);
+      // Even if lowest score is first (unsorted), max rerankScore 0.8 prevents abstention
       expect(
-        shouldAbstain([{ rerankScore: 0.4, cosineSimilarity: 0.2 }])
+        shouldAbstain([
+          { rerankScore: 0.1, cosineSimilarity: 0.1 },
+          { rerankScore: 0.8, cosineSimilarity: 0.2 },
+        ])
       ).toBe(false);
       expect(
         shouldAbstain([{ rerankScore: 0.2, cosineSimilarity: 0.6 }])

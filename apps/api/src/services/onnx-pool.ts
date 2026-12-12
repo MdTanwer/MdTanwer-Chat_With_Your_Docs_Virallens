@@ -1,12 +1,9 @@
 import { Worker } from 'node:worker_threads';
+import type { NliScores } from '@repo/shared';
 import { env } from '../config/env.ts';
 import { logger } from '../config/logger.ts';
 
-export interface NliScores {
-  entailment: number;
-  contradiction: number;
-  neutral: number;
-}
+export type { NliScores };
 
 type TaskPayload =
   | { task: 'embed'; texts: string[] }

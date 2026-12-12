@@ -51,6 +51,8 @@ const EnvSchema = z.object({
   EMBEDDING_MODEL: z.string().min(1).default('Xenova/bge-base-en-v1.5'),
   EMBEDDING_DIMENSIONS: z.coerce.number().int().min(64).default(768),
   RERANKER_MODEL: z.string().min(1).default('Xenova/bge-reranker-base'),
+  RERANK_MAX_CANDIDATES: z.coerce.number().int().min(1).max(100).default(25),
+  RERANKER_MAX_TOKENS: z.coerce.number().int().min(64).max(512).default(512),
   RERANK_ABSTENTION_THRESHOLD: z.coerce.number().min(0).max(1).default(0.35),
   COSINE_ABSTENTION_THRESHOLD: z.coerce.number().min(0).max(1).default(0.45),
   NLI_MODEL_ID: z.string().min(1).default('Xenova/nli-deberta-v3-small'),
