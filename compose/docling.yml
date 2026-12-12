@@ -1,0 +1,19 @@
+services:
+  docling:
+    image: quay.io/docling-project/docling-serve:latest
+    container_name: chatdocs-docling
+    restart: unless-stopped
+    environment:
+      DOCLING_SERVE_ENG_LOC_NUM_WORKERS: "1"
+    ports:
+      - "127.0.0.1:5001:5001"
+    mem_limit: 4g
+    cpus: "2.0"
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12

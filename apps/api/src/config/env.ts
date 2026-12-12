@@ -61,6 +61,17 @@ const EnvSchema = z.object({
   ONNX_POOL_SIZE: z.coerce.number().int().min(1).max(8).default(1),
   ONNX_INTRA_OP_THREADS: z.coerce.number().int().min(1).max(8).default(2),
   HF_CACHE_DIR: z.string().optional(),
+  DOCLING_URL: z.string().url().default('http://127.0.0.1:5001'),
+  DOCLING_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(180_000),
+  MAX_FILE_SIZE_MB: z.coerce.number().int().min(1).max(100).default(20),
+  MAX_PAGES_PER_FILE: z.coerce.number().int().min(1).max(1_000).default(100),
+  MAX_CONCURRENT_STREAMS_PER_USER: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(20)
+    .default(2),
+  UPLOAD_DIR: z.string().min(1).default('./data/uploads'),
 });
 
 const DEV_DEFAULT_ALLOWED_ORIGIN = 'http://localhost:3000,http://localhost';
